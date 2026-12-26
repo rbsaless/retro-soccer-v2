@@ -60,8 +60,32 @@ function updateCamera(targetX, targetY, ease) {
 // deformados por essa transformação: só a posição deles é projetada e o
 // sprite continua desenhado em pé, na vertical da tela.
 const CAM_AX = 1.035, CAM_AY = 0.345;   // eixo do comprimento (+x) na tela
-const CAM_BX = -0.391, CAM_BY = 0.667;  // eixo da largura (+y) na tela
+const CAM_BX = -0.313, CAM_BY = 0.534;  // eixo da largura (+y), mais comprimido p/ o estádio entrar no enquadramento
 let viewShakeX = 0, viewShakeY = 0, viewZoom = 1;
+let matchViewZoom = 0.75;      // zoom suave da câmera da partida
+let matchSpriteScale = 0.92;   // jogadores/bola/gol não encolhem junto com o campo
+function actorViewScale() { return Math.max(viewZoom, matchSpriteScale || 0); }
+function updateMatchView() {
+    let targetZoom = 0.75;
+    let targetSprite = 0.92;
+    if (matchState.startsWith('INTRO_')) {
+        targetZoom = 0.66;
+        targetSprite = matchState === 'INTRO_DISPERSE' ? 0.92 : 0.80;
+    } else if (matchState === 'PENALTIES') {
+        targetZoom = 0.94;
+        targetSprite = 0.96;
+    } else if (matchState === 'PLAYING') {
+        const edge = clamp(Math.max(
+            Math.abs(ball.x - FIELD_MID_X) / (FIELD_W / 2),
+            Math.abs(ball.y - FIELD_MID_Y) / (FIELD_H / 2)), 0, 1);
+        targetZoom = 0.75 + edge * 0.11; // abre no meio-campo, fecha no ataque
+    } else if (matchState === 'HALFTIME' || matchState === 'FULLTIME') {
+        targetZoom = 0.80;
+        targetSprite = 0.88;
+    }
+    matchViewZoom = lerp(matchViewZoom, targetZoom, 0.045);
+    matchSpriteScale = lerp(matchSpriteScale, targetSprite, 0.06);
+}
 function setView(shakeX, shakeY, zoom) {
     viewShakeX = shakeX || 0; viewShakeY = shakeY || 0; viewZoom = zoom || 1;
 }
@@ -158,13 +182,17 @@ function playBrasileiraoMusic() {
 }
 
 function playMatchMusic() {
-    if (matchState !== 'PLAYING') return;
     audioManager.playMatch();
 }
 
+// Autoplay: o WebAudio só nasce/retoma depois de gesto do usuário.
 document.body.addEventListener('click', () => {
+    if (typeof audioManager.unlock === 'function') audioManager.unlock();
     if (matchState === 'MENU') playMenuMusic();
-}, { once: true });
+});
+window.addEventListener('keydown', () => {
+    if (typeof audioManager.unlock === 'function') audioManager.unlock();
+});
 
 window.addEventListener('keydown', (e) => {
     const key = e.key ? e.key.toLowerCase() : '';
@@ -780,6 +808,7 @@ function updateReferee() {
 function awardCard(teamId, player, color) {
     if (!teamId || !player || player.isSentOff) return;
     referee.cardFlash = 150; referee.cardColor = color === 'red' ? '#FF3B3B' : '#FFD84D'; referee.whistle = 70;
+    if (typeof stadiumReaction === 'function') stadiumReaction('boo', teamId);
     if (!player.cardState) player.cardState = { yellow: 0, red: false };
     if (color === 'yellow') {
         player.cardState.yellow += 1;
@@ -830,140 +859,8 @@ function applyFoul(tackler, victim, kind) {
     victim.poseKind = 'fall'; victim.poseTimer = 45; // só visual: caído após a falta
 }
 
-let crowdFans = [];
-function generateCrowd() {
-    crowdFans = [];
-    const rows = [
-        { y0: 14, y1: FIELD_TOP - 16, side: 'top' },
-        { y0: FIELD_BOTTOM + 16, y1: WORLD_H - 14, side: 'bottom' }
-    ];
-    rows.forEach(row => {
-        for (let x = 0; x < WORLD_W; x += 7) {
-            for (let y = row.y0; y < row.y1; y += 7) {
-                const r = Math.random();
-                const color = r < 0.28 ? '#ffd23f' : r < 0.5 ? '#eeeeee' : r < 0.72 ? '#3366cc' : r < 0.88 ? '#cc3333' : '#22aa55';
-                crowdFans.push({ x: x + Math.random() * 3, y: y + Math.random() * 3, color, phase: Math.random() * Math.PI * 2, speed: 0.06 + Math.random() * 0.08 });
-            }
-        }
-    });
-}
-
-function drawCrowd(time) {
-    const waveX = ((time * 90) % (WORLD_W + 500)) - 250;
-    ctx.save();
-    crowdFans.forEach(f => {
-        const distToWave = Math.abs(f.x - waveX);
-        const waveBoost = distToWave < 140 ? (1 - distToWave / 140) : 0;
-        const bounce = Math.sin(time * f.speed * 20 + f.phase) * 1.4 + waveBoost * 7;
-        ctx.globalAlpha = 0.75 + waveBoost * 0.25;
-        ctx.fillStyle = waveBoost > 0.5 ? '#ffffff' : f.color;
-        ctx.fillRect(f.x, f.y - Math.abs(bounce), 3, 3 + Math.abs(bounce) * 0.5);
-    });
-    ctx.globalAlpha = 1;
-    ctx.restore();
-}
-
-// ======================================================
-// TEXTURA DO GRAMADO
-// ======================================================
-let pitchTexture = null;
-function buildPitchTexture() {
-    const off = document.createElement('canvas');
-    off.width = WORLD_W; off.height = WORLD_H;
-    const c = off.getContext('2d');
-
-    const skyGrad = c.createLinearGradient(0, 0, 0, WORLD_H);
-    skyGrad.addColorStop(0, '#0d3d20');
-    skyGrad.addColorStop(1, '#0a2e18');
-    c.fillStyle = skyGrad;
-    c.fillRect(0, 0, WORLD_W, WORLD_H);
-
-    function crowdBase(yStart, yEnd) {
-        c.fillStyle = '#132a1c';
-        c.fillRect(0, yStart, WORLD_W, yEnd - yStart);
-        for (let i = 0; i < 8; i++) {
-            c.strokeStyle = `rgba(0,0,0,${0.12 + i * 0.02})`;
-            c.beginPath(); c.moveTo(0, yStart + i * ((yEnd - yStart) / 8)); c.lineTo(WORLD_W, yStart + i * ((yEnd - yStart) / 8)); c.stroke();
-        }
-    }
-    crowdBase(0, FIELD_TOP - 16);
-    crowdBase(FIELD_BOTTOM + 16, WORLD_H);
-
-    [[100, 20], [WORLD_W - 100, 20]].forEach(([x, y]) => {
-        const g = c.createRadialGradient(x, y, 0, x, y, 320);
-        g.addColorStop(0, 'rgba(255,255,220,0.22)');
-        g.addColorStop(1, 'rgba(255,255,220,0)');
-        c.fillStyle = g;
-        c.fillRect(0, 0, WORLD_W, WORLD_H);
-    });
-
-    c.fillStyle = '#111';
-    c.fillRect(0, FIELD_TOP - 16, WORLD_W, 16);
-    c.fillRect(0, FIELD_BOTTOM, WORLD_W, 16);
-    c.fillStyle = '#FFEA00';
-    c.font = '9px "Press Start 2P"';
-    c.textBaseline = 'middle';
-    const adText = "★ WORLD EDITION PRO ★ RETRO SOCCER ★ ";
-    c.fillText(adText.repeat(10), 0, FIELD_TOP - 8);
-    c.fillText(adText.repeat(10), 0, FIELD_BOTTOM + 8);
-
-    c.save();
-    c.beginPath(); c.rect(FIELD_LEFT, FIELD_TOP, FIELD_W, FIELD_H); c.clip();
-    c.fillStyle = '#1b7a41';
-    c.fillRect(FIELD_LEFT, FIELD_TOP, FIELD_W, FIELD_H);
-    const diag = FIELD_W + FIELD_H;
-    const stripeW = 46;
-    c.fillStyle = '#1f8a49';
-    for (let i = -FIELD_H; i < diag; i += stripeW * 2) {
-        c.beginPath();
-        c.moveTo(FIELD_LEFT + i, FIELD_TOP);
-        c.lineTo(FIELD_LEFT + i + stripeW, FIELD_TOP);
-        c.lineTo(FIELD_LEFT + i + stripeW - FIELD_H, FIELD_BOTTOM);
-        c.lineTo(FIELD_LEFT + i - FIELD_H, FIELD_BOTTOM);
-        c.closePath();
-        c.fill();
-    }
-    c.restore();
-    const lightG = c.createRadialGradient(FIELD_MID_X, FIELD_MID_Y, 60, FIELD_MID_X, FIELD_MID_Y, FIELD_W * 0.7);
-    lightG.addColorStop(0, 'rgba(255,255,255,0.06)');
-    lightG.addColorStop(1, 'rgba(0,0,0,0.14)');
-    c.fillStyle = lightG;
-    c.fillRect(FIELD_LEFT, FIELD_TOP, FIELD_W, FIELD_H);
-
-    const vig = c.createLinearGradient(0, FIELD_TOP, 0, FIELD_BOTTOM);
-    vig.addColorStop(0, 'rgba(0,0,0,0.3)');
-    vig.addColorStop(0.15, 'rgba(0,0,0,0)');
-    vig.addColorStop(0.85, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(0,0,0,0.06)');
-    c.fillStyle = vig;
-    c.fillRect(FIELD_LEFT, FIELD_TOP, FIELD_W, FIELD_H);
-
-    c.strokeStyle = 'rgba(255,255,255,0.85)';
-    c.lineWidth = 3;
-    c.strokeRect(FIELD_LEFT, FIELD_TOP, FIELD_W, FIELD_H);
-    c.beginPath(); c.moveTo(FIELD_MID_X, FIELD_TOP); c.lineTo(FIELD_MID_X, FIELD_BOTTOM); c.stroke();
-    
-    c.beginPath(); c.arc(FIELD_MID_X, FIELD_MID_Y, CENTER_CIRCLE_RADIUS, 0, Math.PI * 2); c.stroke();
-    c.beginPath(); c.arc(FIELD_MID_X, FIELD_MID_Y, 4, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill();
-
-    [FIELD_LEFT, FIELD_RIGHT].forEach((gx, side) => {
-        const dir = side === 0 ? 1 : -1;
-        c.strokeRect(gx, FIELD_MID_Y - PENALTY_BOX_HALF_H, PENALTY_BOX_DEPTH * dir, PENALTY_BOX_HALF_H * 2);
-        c.strokeRect(gx, FIELD_MID_Y - GOAL_BOX_HALF_H, GOAL_BOX_DEPTH * dir, GOAL_BOX_HALF_H * 2);
-        c.beginPath(); c.arc(gx + PENALTY_SPOT_DIST * dir, FIELD_MID_Y, 4, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill();
-
-        const arcOffset = PENALTY_BOX_DEPTH - PENALTY_SPOT_DIST;
-        const arcAngle = Math.acos(arcOffset / CENTER_CIRCLE_RADIUS);
-        c.beginPath();
-        c.arc(gx + PENALTY_SPOT_DIST * dir, FIELD_MID_Y, CENTER_CIRCLE_RADIUS, side === 0 ? -arcAngle : Math.PI - arcAngle, side === 0 ? arcAngle : Math.PI + arcAngle);
-        c.stroke();
-        
-        c.beginPath(); c.arc(gx, FIELD_TOP, CORNER_ARC_RADIUS, 0, Math.PI / 2); c.stroke();
-        c.beginPath(); c.arc(gx, FIELD_BOTTOM, CORNER_ARC_RADIUS, -Math.PI / 2, 0); c.stroke();
-    });
-
-    pitchTexture = off;
-}
+// Arquibancadas, torcida, placas e textura do gramado moram em
+// js/stadium96.js (ambiente completo estilo Futebol Brasileiro 96).
 
 // ======================================================
 // GOL EM CAIXA 3D ESTILO FUTEBOL BRASILEIRO 96
@@ -976,10 +873,10 @@ function buildPitchTexture() {
 // a base de cada ponto vem da projeção do campo e a altura sobe na vertical.
 const GOAL_HEIGHT = 82;        // altura do travessão na tela (acima do goleiro)
 const GOAL_BACK_HEIGHT = 46;   // altura do fundo inclinado
-const GOAL_DEPTH_WORLD = 105;  // profundidade da caixa, em unidades do campo
+const GOAL_DEPTH_WORLD = 58;  // profundidade da caixa, em unidades do campo
 function drawGoal96(gx, side) {
     const dir = side === 0 ? -1 : 1; // para fora do campo
-    const z = viewZoom;
+    const z = actorViewScale();
     // Cantos da boca do gol e do fundo, projetados do campo.
     const mouthTop = worldToScreen(gx, GOAL_TOP);
     const mouthBottom = worldToScreen(gx, GOAL_BOTTOM);
@@ -1061,7 +958,7 @@ function drawReferee() {
     // Árbitro no mesmo modelo estilo Futebol 96 dos jogadores: camisa
     // preta com faixa amarela, calção preto, meião preto; cartão sobe na
     // mão quando ele aplica um (referee.cardFlash).
-    const s = persp(referee.y) * 1.35 * viewZoom;
+    const s = persp(referee.y) * 1.35 * actorViewScale();
     const sp = worldToScreen(referee.x, referee.y);
     const x = sp.x, y = sp.y;
     const skin = '#c88958', hair = '#241a12';
@@ -1171,11 +1068,12 @@ function finishMatchSetup() {
     resetReplayPenaltyState();
     resetMatchTactics(); // time 1: tática do pré-jogo; time 2: tática própria da CPU
     resetReferee();
-    if (!pitchTexture) buildPitchTexture();
-    if (crowdFans.length === 0) generateCrowd();
-    allPlayers = []; activePlayer = null; ball.owner = null;
+    if (typeof resetStadiumMatchState === 'function') resetStadiumMatchState();
+    else { buildPitchTexture(); generateCrowd(); }
+    allPlayers = []; activePlayer = null; ball.owner = null; ball.lastKickPlayer = null;
     ball.x = FIELD_MID_X; ball.y = FIELD_MID_Y; ball.z = 0; ball.vx = 0; ball.vy = 0; ball.vz = 0;
-    camera.x = FIELD_MID_X; camera.y = FIELD_MID_Y;
+    camera.x = FIELD_MID_X; camera.y = FIELD_MID_Y - 20;
+    matchViewZoom = 0.66; matchSpriteScale = 0.80;
 
     // Gera (ou recupera, se já gerado antes) o elenco de 22 jogadores de cada time.
     const squad1 = generateSquadForTeam(myTeamId);
@@ -1208,18 +1106,18 @@ function finishMatchSetup() {
         const f = entry.slot;
         const kit = f.role === 'GK' ? gkKit1 : myTeamData;
         const pl = new Player(kit.shirt, kit.shorts, kit.sock, kit.trim, 1, f.role, f.p[0], f.p[1], entry.player, kit);
-        pl.x = FIELD_MID_X - 60; pl.y = WORLD_H + 40 + i * 40;
+        pl.x = FIELD_MID_X - 55; pl.y = FIELD_BOTTOM + 90 + i * 28;
         pl.slotIndex = i;
-        pl.lineupX = FIELD_MID_X - 60; pl.lineupY = fy(0.15) + i * 32;
+        pl.lineupX = FIELD_MID_X - 310 + i * 62; pl.lineupY = FIELD_MID_Y - 135;
         allPlayers.push(pl);
     });
     lineup2.starters.forEach((entry, i) => {
         const f = entry.slot;
         const kit = f.role === 'GK' ? gkKit2 : oppTeamData;
         const pl = new Player(kit.shirt, kit.shorts, kit.sock, kit.trim, 2, f.role, f.p[0], f.p[1], entry.player, kit);
-        pl.x = FIELD_MID_X + 60; pl.y = WORLD_H + 40 + i * 40;
+        pl.x = FIELD_MID_X + 55; pl.y = FIELD_BOTTOM + 90 + i * 28;
         pl.slotIndex = i;
-        pl.lineupX = FIELD_MID_X + 60; pl.lineupY = fy(0.15) + i * 32;
+        pl.lineupX = FIELD_MID_X - 310 + i * 62; pl.lineupY = FIELD_MID_Y + 135;
         allPlayers.push(pl);
     });
 
@@ -1227,6 +1125,10 @@ function finishMatchSetup() {
     matchTimer = HALF_DURATION;
     showPauseButton();
     showTechnicalButton();
+    // Entrada das equipes: multidão + fanfarra curta original.
+    playMatchMusic();
+    if (typeof audioManager.playEffect === 'function') audioManager.playEffect('entrance', 0.9);
+    if (typeof stadiumReaction === 'function') stadiumReaction('save', 1);
 }
 
 // Garante que, no momento do pontapé inicial, nenhum jogador de linha fique no campo de ataque
@@ -1305,6 +1207,10 @@ function resetPositionsForKickoff() {
 }
 
 function showStatsScreen() {
+    if (audioManager && typeof audioManager.playEffect === 'function') {
+        audioManager.playEffect('whistle', 1);
+        audioManager.playEffect('save', 0.75);
+    }
     const endAction = penaltyResult ? 'FULLTIME'
         : periodEndAction(currentHalf, scoreMyTeam, scoreOppTeam, matchDrawMode);
     settleTechnicalAreaForTransition(endAction === 'FULLTIME');
@@ -1353,10 +1259,19 @@ function handleIntroAnimation() {
     if (matchState === 'INTRO_WALK') {
         let done = true;
         allPlayers.forEach(p => {
-            if (p.y > p.lineupY) {
-                p.y -= 2.4; p.facingX = 0; p.facingY = -1; done = false;
-                p.x += Math.floor(Date.now() / 150) % 2 === 0 ? 0.4 : -0.4;
-            } else { p.y = p.lineupY; p.facingX = p.teamId === 1 ? 1 : -1; }
+            const dx = p.lineupX - p.x, dy = p.lineupY - p.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 4) {
+                const stepLen = Math.min(6.0, dist);
+                p.x += dx / dist * stepLen;
+                p.y += dy / dist * stepLen;
+                p.facingX = dx / dist; p.facingY = dy / dist;
+                p.moving = true; p.animPhase += 0.42;
+                done = false;
+            } else {
+                p.x = p.lineupX; p.y = p.lineupY;
+                p.facingX = 0; p.facingY = 1; p.moving = false;
+            }
         });
         if (done) { matchState = 'INTRO_LINEUP'; introTimer = 70; }
     } else if (matchState === 'INTRO_LINEUP') {
@@ -1381,6 +1296,7 @@ function handleIntroAnimation() {
         if (done) {
             matchState = 'PLAYING';
             giveKickoffPossession(kickoffTeam);
+            referee.whistle = 55;
             playMatchMusic();
         }
     }
@@ -1433,10 +1349,11 @@ function step() {
     const offsideShowing = matchState === 'PLAYING' && !varShowing && updateOffsideStoppage();
     const frozenShowing = replayShowing || varShowing || offsideShowing;
     if (matchState === 'PLAYING' && !frozenShowing) updateCamera(ball.x, ball.y, 0.07);
-    else if (matchState === 'INTRO_WALK' || matchState === 'INTRO_LINEUP' || matchState === 'INTRO_ROSTERS' || matchState === 'INTRO_DISPERSE') updateCamera(FIELD_MID_X, fy(0.15) + 150, 0.05);
+    else if (matchState === 'INTRO_WALK' || matchState === 'INTRO_LINEUP' || matchState === 'INTRO_ROSTERS' || matchState === 'INTRO_DISPERSE') updateCamera(FIELD_MID_X, FIELD_MID_Y - 20, 0.05);
     else if (matchState !== 'PLAYING') updateCamera(FIELD_MID_X, FIELD_MID_Y, 0.05);
 
     if (matchState === 'PLAYING' && !frozenShowing) updateReferee();
+    if (typeof updateStadiumAmbience === 'function') updateStadiumAmbience();
 
     ctx.save();
     let shakeDx = 0, shakeDy = 0;
@@ -1447,22 +1364,20 @@ function step() {
     // Câmera diagonal estilo Futebol 96: o plano do gramado é projetado no
     // ângulo inclinado; jogadores, juiz, bola e gols são desenhados depois,
     // em coordenadas de tela, em pé e sem deformação.
-    setView(shakeDx, shakeDy, 1);
-    drawSurround();
-    applyGroundTransform();
-    if (!pitchTexture) buildPitchTexture();
-    ctx.drawImage(pitchTexture, 0, 0);
-    drawCrowd(time);
-    resetTransform();
+    updateMatchView();
+    setView(shakeDx, shakeDy, matchViewZoom);
+    drawStadiumGround(time);
 
     if (matchState === 'INTRO_WALK' || matchState === 'INTRO_LINEUP' || matchState === 'INTRO_ROSTERS' || matchState === 'INTRO_DISPERSE') {
         handleIntroAnimation();
         drawActorsSorted(true);
+        drawStadiumOverlay(time);
     } else if (matchState === 'PLAYING' && frozenShowing) {
         // Replay do gol / VAR / apito: só os snapshots se mexem; relógio,
         // bola e jogadores da partida de verdade ficam intactos.
         drawActorsSorted(true);
         ball.draw(ctx);
+        drawStadiumOverlay(time);
         if (varShowing) drawVarLines();
         updateParticles(); drawParticles();
     } else if (matchState === 'PLAYING') {
@@ -1485,6 +1400,7 @@ function step() {
                 resetPositionsForKickoff();
                 isGoalScored = false;
                 celebrationTeamId = null;
+                if (typeof goalPresentation !== 'undefined') goalPresentation = null;
             }
         } else if (ball.owner && ball.owner.role === 'GK' && ball.gkHoldTimer > 0) {
             if (--ball.gkHoldTimer <= 0) ball.owner.tryToKickBall('ai');
@@ -1529,6 +1445,7 @@ function step() {
         allPlayers.forEach(p => { p.isActive = (p === activePlayer) && !isGoalScored; p.update(p.teamId === globalPossession); });
         drawActorsSorted(true);
         ball.draw(ctx);
+        drawStadiumOverlay(time);
         drawChargeBar();
         updateParticles(); drawParticles();
         recordReplayFrame();
@@ -1536,19 +1453,27 @@ function step() {
         updatePenaltyShootout();
         drawActorsSorted(true);
         ball.draw(ctx);
+        drawStadiumOverlay(time);
         updateParticles(); drawParticles();
     } else if (matchState === 'HALFTIME' || matchState === 'FULLTIME') {
         drawActorsSorted(false);
         ball.draw(ctx);
+        drawStadiumOverlay(time);
         updateParticles(); drawParticles();
     }
 
     ctx.restore();
-    if (matchState === 'INTRO_ROSTERS') drawIntroRosters(ctx);
-    else if (matchState === 'PENALTIES') drawScoreBug();
-    else drawScreenHUD();
-    drawReplayOverlay();
-    drawVarOverlay();
+    // Corte de comemoração lateral do gol substitui o HUD normal; depois
+    // dele o replay e a saída de bola seguem o fluxo existente.
+    const goalSceneShowing = typeof drawGoalPresentation === 'function' && drawGoalPresentation();
+    if (!goalSceneShowing) {
+        if (matchState === 'INTRO_ROSTERS') drawIntroRosters(ctx);
+        else if (matchState === 'PENALTIES') drawScoreBug();
+        else drawScreenHUD();
+        if (typeof drawStadiumIntroOverlay === 'function') drawStadiumIntroOverlay();
+        drawReplayOverlay();
+        drawVarOverlay();
+    }
 }
 
 // ======================================================

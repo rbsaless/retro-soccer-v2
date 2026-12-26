@@ -1049,6 +1049,10 @@ class Player {
             const shotAngle = baseAngle + (Math.random() * 2 - 1) * inaccuracy;
 
             if (typeof noteOffsideKick === 'function') noteOffsideKick(this, 'shoot', null);
+            ball.lastKickPlayer = this;
+            if (matchState === 'PLAYING' && typeof audioManager !== 'undefined') {
+                audioManager.playEffect('kick', clamp(power / 23, 0.35, 1));
+            }
             ball.vx = Math.cos(shotAngle) * power; ball.vy = Math.sin(shotAngle) * power; ball.vz = loft;
             ball.isSupercharged = charged;
             ball.owner = null; ball.intendedReceiver = null; ball.gkHands = false; this.kickCooldown = 20; globalPossession = this.teamId;
@@ -1129,6 +1133,11 @@ class Player {
             noteOffsideKick(this, actionType === 'ai' ? aiKickType : actionType, ball.intendedReceiver);
         }
         const dx = tx - this.x, dy = ty - this.y, len = Math.hypot(dx, dy) || 1;
+        ball.lastKickPlayer = this;
+        if (matchState === 'PLAYING' && typeof audioManager !== 'undefined') {
+            const isShot = actionType === 'launch' || aiKickType === 'SHOOT' || aiKickType === 'CLEAR';
+            audioManager.playEffect('kick', clamp(power / (isShot ? 23 : 34), 0.22, 1));
+        }
         ball.vx = (dx / len) * power; ball.vy = (dy / len) * power; ball.vz = loft;
         ball.isSupercharged = false; ball.owner = null; ball.gkHands = false; this.kickCooldown = 18; globalPossession = this.teamId;
         this.poseKind = (actionType === 'pass' || aiKickType === 'PASS') ? 'pass' : 'kick';
@@ -1150,7 +1159,7 @@ class Player {
         // o sprite continua em pé, sem rotação nem deformação. Na cena de
         // campeão do trailer as coordenadas já são de tela (screenSpace).
         const sp = this.screenSpace ? { x: this.x, y: this.y } : worldToScreen(this.x, this.y);
-        const s = persp(this.y) * 1.35 * (this.screenSpace ? 1 : viewZoom);
+        const s = persp(this.y) * 1.35 * (this.screenSpace ? 1 : actorViewScale());
         const x = sp.x, y = sp.y;
         const celebrating = isGoalScored && this.teamId === celebrationTeamId;
         const jump = celebrating ? Math.abs(Math.sin(Date.now() / 130 + this.animPhase)) * 5 : 0;
@@ -1242,8 +1251,9 @@ function drawPlayer96(ctx, x, groundY, height, o) {
     const OUT = 'rgba(24,16,10,0.7)';
 
     ctx.save();
-    ctx.translate(x, groundY + (pose === 'fall' ? height * 0.10 : pose === 'tackle' ? height * 0.05 : 0));
+    ctx.translate(x, groundY + (pose === 'fall' ? height * 0.10 : pose === 'tackle' ? height * 0.05 : pose === 'goalSlide' ? height * 0.22 : 0));
     ctx.scale((o.flip ? -1 : 1) * u, u);
+    if (pose === 'goalSlide') ctx.rotate(-0.06);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
@@ -1295,6 +1305,18 @@ function drawPlayer96(ctx, x, groundY, height, o) {
         arms = [
             { sh: [-hw, -36], el: [-hw - 3.2, -42], hand: [-hw - 4.6, -49], far: true },
             { sh: [hw, -36], el: [hw + 3.2, -42], hand: [hw + 4.6, -49], far: false },
+        ];
+    } else if (pose === 'goalSlide') {
+        // Comemoração 96: deslizando de joelhos, um braço levantado.
+        // Joelhos no chão à frente e canelas recolhidas atrás: o corpo
+        // inteiro desce (translate acima), então as pernas compensam.
+        legs = [
+            { hip: [-2.6, -30.6], knee: [-11.0, -13.1], foot: [-3.5, -11.4], far: true },
+            { hip: [2.6, -30.6], knee: [11.0, -13.1], foot: [3.5, -11.4], far: false },
+        ];
+        arms = [
+            { sh: [-hw, -36], el: [-hw - 4.6, -30], hand: [-hw - 7.4, -23], far: true },
+            { sh: [hw, -36], el: [hw + 3.2, -44], hand: [hw + 5.0, -52], far: false },
         ];
     } else if (pose === 'pass') {
         // passe curto: perna de apoio plantada, outra tocando a bola à frente
@@ -1401,7 +1423,7 @@ function drawPlayer96(ctx, x, groundY, height, o) {
 
     // sombra oval nos pés
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.beginPath(); ctx.ellipse(0, -0.4, 8.5, 2.4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, pose === 'goalSlide' ? -11.0 : -0.4, pose === 'goalSlide' ? 11 : 8.5, 2.4, 0, 0, Math.PI * 2); ctx.fill();
 
     drawArm(arms[0]);
     drawLeg(legs[0]);

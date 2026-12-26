@@ -101,8 +101,8 @@ function trailerSetupFixture(fixture, resetBall = true) {
     activePlayer = null;
     gameMode = 'PVC';
 
-    if (crowdFans.length === 0) generateCrowd();
-    if (!pitchTexture) buildPitchTexture();
+    crowdFans = [];
+    ensureStadiumTexture();
 
     const squad1 = generateSquadForTeam(fixture.team1);
     const squad2 = generateSquadForTeam(fixture.team2);
@@ -138,14 +138,13 @@ function trailerRenderPitchFrame(zoom, showHud) {
     ctx.save();
     // Mesmo pipeline da partida: gramado na projeção diagonal estilo
     // Futebol 96, jogadores/bola/gols em pé em coordenadas de tela.
+    matchSpriteScale = (zoom || 1) * 0.92;
     setView(0, 0, zoom || 1);
-    drawSurround();
-    applyGroundTransform();
-    ctx.drawImage(pitchTexture, 0, 0);
-    drawCrowd(Date.now() / 1000);
-    resetTransform();
+    if (typeof updateStadiumAmbience === 'function') updateStadiumAmbience();
+    drawStadiumGround(Date.now() / 1000);
     drawActorsSorted(false);
     ball.draw(ctx);
+    drawStadiumOverlay(Date.now() / 1000);
     updateParticles();
     drawParticles();
     ctx.restore();
@@ -269,8 +268,8 @@ function trailerSetupEntrance(fixture) {
     teamDefendingLeft = 1;
     gameMode = 'PVC';
 
-    if (crowdFans.length === 0) generateCrowd();
-    if (!pitchTexture) buildPitchTexture();
+    crowdFans = [];
+    ensureStadiumTexture();
 
     const squad1 = generateSquadForTeam(fixture.team1);
     const squad2 = generateSquadForTeam(fixture.team2);
@@ -285,22 +284,22 @@ function trailerSetupEntrance(fixture) {
     allPlayers = [];
     lineup1.starters.forEach((entry, i) => {
         const pl = trailerPlayer(myTeamData, kits.gk1, 1, entry);
-        pl.x = FIELD_MID_X - 60; pl.y = WORLD_H + 40 + i * 40;
-        pl.lineupX = FIELD_MID_X - 60; pl.lineupY = fy(0.15) + i * 32;
+        pl.x = FIELD_MID_X - 55; pl.y = FIELD_BOTTOM + 90 + i * 28;
+        pl.lineupX = FIELD_MID_X - 310 + i * 62; pl.lineupY = FIELD_MID_Y - 135;
         pl.facingX = 0; pl.facingY = -1;
         allPlayers.push(pl);
     });
     lineup2.starters.forEach((entry, i) => {
         const pl = trailerPlayer(oppTeamData, kits.gk2, 2, entry);
-        pl.x = FIELD_MID_X + 60; pl.y = WORLD_H + 40 + i * 40;
-        pl.lineupX = FIELD_MID_X + 60; pl.lineupY = fy(0.15) + i * 32;
+        pl.x = FIELD_MID_X + 55; pl.y = FIELD_BOTTOM + 90 + i * 28;
+        pl.lineupX = FIELD_MID_X - 310 + i * 62; pl.lineupY = FIELD_MID_Y + 135;
         pl.facingX = 0; pl.facingY = -1;
         allPlayers.push(pl);
     });
 
     ball.owner = null; ball.x = FIELD_MID_X; ball.y = FIELD_MID_Y;
     particles = [];
-    camera.x = FIELD_MID_X; camera.y = fy(0.15) + 150;
+    camera.x = FIELD_MID_X; camera.y = FIELD_MID_Y - 20;
 }
 
 function trailerEntranceStep() {
@@ -308,25 +307,29 @@ function trailerEntranceStep() {
     let allArrived = true;
 
     allPlayers.forEach(p => {
-        if (p.y > p.lineupY) {
-            p.y -= entranceSpeed;
-            p.facingX = 0; p.facingY = -1;
+        const dx = p.lineupX - p.x, dy = p.lineupY - p.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 4) {
+            const stepLen = Math.min(entranceSpeed, dist);
+            p.x += dx / dist * stepLen;
+            p.y += dy / dist * stepLen;
+            p.facingX = dx / dist; p.facingY = dy / dist;
             p.moving = true; p.animPhase += 0.45;
             allArrived = false;
         } else {
-            p.y = p.lineupY; p.moving = false; p.facingX = p.teamId === 1 ? 1 : -1; p.facingY = 0;
+            p.x = p.lineupX; p.y = p.lineupY;
+            p.moving = false; p.facingX = 0; p.facingY = 1;
         }
     });
 
-    updateCamera(FIELD_MID_X, fy(0.15) + 150, 0.06);
+    updateCamera(FIELD_MID_X, FIELD_MID_Y - 20, 0.06);
     ctx.save();
-    setView(0, 0, 1);
-    drawSurround();
-    applyGroundTransform();
-    ctx.drawImage(pitchTexture, 0, 0);
-    drawCrowd(Date.now() / 1000);
-    resetTransform();
+    matchSpriteScale = 0.80;
+    setView(0, 0, 0.66);
+    if (typeof updateStadiumAmbience === 'function') updateStadiumAmbience();
+    drawStadiumGround(Date.now() / 1000);
     drawActorsSorted(false);
+    drawStadiumOverlay(Date.now() / 1000);
     ctx.restore();
 
     pixelText(`${myTeamData.name}  x  ${oppTeamData.name}`, canvas.width / 2, 58, 13, '#FFEA00', 'center');

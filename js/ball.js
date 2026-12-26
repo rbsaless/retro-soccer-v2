@@ -10,6 +10,7 @@ const ball = {
     intendedReceiver: null,
     gkHands: false,
     gkHoldTimer: 0,      // quadros restantes p/ o goleiro repor a bola (watchdog)
+    lastKickPlayer: null, // autor provável do gol p/ apresentação estilo 96
     kickoffIdleTimer: 0, // saída de bola humana parada: repõe sozinha após ~6s
 
     update() {
@@ -43,16 +44,31 @@ const ball = {
         if (this.y < FIELD_TOP + 4) { this.y = FIELD_TOP + 4; this.vy *= -0.75; }
         if (this.y > FIELD_BOTTOM - 4) { this.y = FIELD_BOTTOM - 4; this.vy *= -0.75; }
 
+        const nearPost = Math.abs(this.y - GOAL_TOP) < 20 || Math.abs(this.y - GOAL_BOTTOM) < 20;
+        const nearBar = this.y > GOAL_TOP && this.y < GOAL_BOTTOM && this.z >= 34 && this.z < 54;
+        const hitWoodwork = (nearPost || nearBar) && Math.abs(this.vx) > 4.5;
         if (this.x < FIELD_LEFT + 6) {
             if (this.y > GOAL_TOP && this.y < GOAL_BOTTOM && this.z < 40) {
                 // Quem defende a ESQUERDA sofreu o gol; o outro time marca.
                 if (this.x < FIELD_LEFT - 6 && !isGoalScored) registerGoal(teamDefendingLeft === 1 ? 2 : 1, 'left');
-            } else { this.x = FIELD_LEFT + 6; this.vx *= -0.75; }
+            } else {
+                if (hitWoodwork && matchState === 'PLAYING') {
+                    if (typeof audioManager !== 'undefined') audioManager.playEffect('post', 0.95);
+                    if (typeof stadiumReaction === 'function') stadiumReaction('ooh', 0);
+                }
+                this.x = FIELD_LEFT + 6; this.vx *= -0.75;
+            }
         } else if (this.x > FIELD_RIGHT - 6) {
             if (this.y > GOAL_TOP && this.y < GOAL_BOTTOM && this.z < 40) {
                 // Quem defende a DIREITA sofreu o gol; o outro time marca.
                 if (this.x > FIELD_RIGHT + 6 && !isGoalScored) registerGoal(teamDefendingLeft === 1 ? 1 : 2, 'right');
-            } else { this.x = FIELD_RIGHT - 6; this.vx *= -0.75; }
+            } else {
+                if (hitWoodwork && matchState === 'PLAYING') {
+                    if (typeof audioManager !== 'undefined') audioManager.playEffect('post', 0.95);
+                    if (typeof stadiumReaction === 'function') stadiumReaction('ooh', 0);
+                }
+                this.x = FIELD_RIGHT - 6; this.vx *= -0.75;
+            }
         }
     },
 
@@ -60,9 +76,9 @@ const ball = {
         // Posição projetada pela câmera diagonal; altura (z) sobe na vertical
         // da tela e a sombra fica no ponto projetado do gramado, como no
         // Futebol 96 (a distância bola-sombra mostra a altura).
-        const s = persp(this.y) * viewZoom;
+        const s = persp(this.y) * actorViewScale();
         const sp = worldToScreen(this.x, this.y);
-        const drawX = sp.x, drawY = sp.y - this.z * viewZoom;
+        const drawX = sp.x, drawY = sp.y - this.z * actorViewScale();
         const r = this.radius * s;
 
         const shadowScale = clamp(1 - this.z / 140, 0.25, 1);
@@ -76,7 +92,7 @@ const ball = {
                 const tp = worldToScreen(pos.x, pos.y);
                 ctx.globalAlpha = (i / this.trail.length) * 0.7;
                 ctx.fillStyle = '#FFFFFF';
-                ctx.beginPath(); ctx.arc(tp.x, tp.y - pos.z * viewZoom, r * 0.5, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(tp.x, tp.y - pos.z * actorViewScale(), r * 0.5, 0, Math.PI * 2); ctx.fill();
             });
             ctx.globalAlpha = 1;
         }
@@ -126,6 +142,11 @@ function registerGoal(scoringTeam, side) {
     const celebX = side === 'left' ? FIELD_LEFT + 170 : FIELD_RIGHT - 170;
     const celebY = clamp(ball.y, FIELD_TOP + 110, FIELD_BOTTOM - 110);
     celebrateGoal(allPlayers, scoringTeam, celebX, celebY);
+    // Corte lateral GOOL + explosão da torcida/rede (só partida real;
+    // no trailer a comemoração em campo continua como antes).
+    if (matchState === 'PLAYING' && typeof startGoalPresentation === 'function') {
+        startGoalPresentation(scoringTeam, side);
+    }
 
     // O time que sofreu o gol é quem repõe a bola em jogo.
     kickoffTeam = scoringTeam === 1 ? 2 : 1;

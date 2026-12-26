@@ -227,7 +227,7 @@ function matchResultInfo() {
 const REPLAY_BUFFER_FRAMES = 360;  // 6s a 60fps, memória limitada
 const REPLAY_PLAY_FRAMES = 300;    // reproduz até os últimos 5s
 const REPLAY_SPEED = 1.5;          // quadros de buffer por passo (levemente lento)
-const REPLAY_CELEBRATION_FRAMES = 80; // comemoração curta antes do replay
+const REPLAY_CELEBRATION_FRAMES = 190; // cena lateral GOOL antes do replay
 const REPLAY_AFTER_FRAMES = 70;    // respiro depois do replay até a saída
 let replayBuffer = [];
 let replayBufferHead = 0;
@@ -448,6 +448,11 @@ function startPenaltyShootout() {
     };
     showPauseButton();
     hideTechnicalButton();
+    if (typeof audioManager !== 'undefined') {
+        audioManager.playMatch();
+        audioManager.playEffect('whistle', 0.9);
+        audioManager.playEffect('suspense', 0.9);
+    }
     setupPenaltyKick();
     startGameLoop();
 }
@@ -459,6 +464,10 @@ function setupPenaltyKick() {
     ps.shooter = penaltyShooterFor(ps.turnTeam, ps.kicks[ps.turnTeam].length);
     ps.goalkeeper = penaltyGoalkeeperFor(defendingTeam);
     ps.phase = 'AIM';
+    ps.kickSoundPlayed = false;
+    if (typeof audioManager !== 'undefined' && audioManager.currentTrack === 'MATCH') {
+        audioManager.playEffect('suspense', 0.75);
+    }
     ps.timer = gameMode === 'PVC' ? 0 : 28; // humano espera input; treinador/CPU vs CPU cobra sozinho
     ps.target = null; ps.dive = null; ps.outcome = null;
     ps.selected = { col: ps.turnTeam === 1 ? 0 : 1, row: 0 };
@@ -539,6 +548,10 @@ function beginPenaltyAnimation() {
 function finishPenaltyKick() {
     const ps = penaltyShootout;
     const scored = ps.outcome === 'GOAL';
+    if (typeof stadiumReaction === 'function') {
+        stadiumReaction(scored ? 'goal' : ps.outcome === 'SAVED' ? 'save' : 'ooh', ps.turnTeam);
+    }
+    if (scored && typeof audioManager !== 'undefined') audioManager.playEffect('net', 0.9);
     ps.kicks[ps.turnTeam].push(scored);
     const shooterName = ps.shooter ? ps.shooter.pname.toUpperCase() : '';
     ps.message = ps.outcome === 'GOAL' ? `GOOOL DE ${shooterName}!`
@@ -595,6 +608,10 @@ function updatePenaltyShootout() {
             }
         }
         if (t >= 0.32) {
+            if (!ps.kickSoundPlayed) {
+                ps.kickSoundPlayed = true;
+                if (typeof audioManager !== 'undefined') audioManager.playEffect('kick', 0.92);
+            }
             const fly = clamp((t - 0.32) / 0.42, 0, 1);
             const ease = 1 - Math.pow(1 - fly, 2);
             ball.x = lerp(ps.animFrom.x, ps.animTo.x, ease);

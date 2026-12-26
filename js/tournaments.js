@@ -495,6 +495,9 @@ function advanceStage() {
 }
 
 function showTournamentHub() {
+    if (typeof audioManager !== 'undefined' && audioManager.stopCrowdAmbience) {
+        audioManager.stopCrowdAmbience();
+    }
     ['main-menu', 'mode-selection', 'team-selection', 'championship-list', 'wc-mode-selection', 'wc-group-draw', 'br-mode-selection', 'champion-screen', 'stats-screen', 'difficulty-selection', 'formation-selection', 'prematch-settings', 'penalty-panel', 'btn-skip-replay', 'btn-skip-var'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';

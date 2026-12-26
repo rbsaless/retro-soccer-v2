@@ -876,14 +876,21 @@ class Player {
     }
 
     draw(ctx) {
-        const s = persp(this.y) * 1.35; 
-        const x = this.x, y = this.y;
+        // Câmera diagonal (Futebol 96): só a posição é projetada para a tela;
+        // o sprite continua em pé, sem rotação nem deformação. Na cena de
+        // campeão do trailer as coordenadas já são de tela (screenSpace).
+        const sp = this.screenSpace ? { x: this.x, y: this.y } : worldToScreen(this.x, this.y);
+        const s = persp(this.y) * 1.35 * (this.screenSpace ? 1 : viewZoom);
+        const x = sp.x, y = sp.y;
         const celebrating = isGoalScored && this.teamId === celebrationTeamId;
         const jump = celebrating ? Math.abs(Math.sin(Date.now() / 130 + this.animPhase)) * 5 : 0;
 
         if (this.isActive) {
             ctx.fillStyle = 'rgba(255,234,0,0.5)';
-            this.sprintTrail.forEach(pos => ctx.fillRect(pos.x - 2, pos.y + 10 * s, 3, 2));
+            this.sprintTrail.forEach(pos => {
+                const tp = worldToScreen(pos.x, pos.y);
+                ctx.fillRect(tp.x - 2, tp.y + 10 * s, 3, 2);
+            });
         }
 
         ctx.fillStyle = 'rgba(0,0,0,0.38)';

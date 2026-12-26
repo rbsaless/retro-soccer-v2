@@ -57,21 +57,26 @@ const ball = {
     },
 
     draw(ctx) {
-        const s = persp(this.y);
-        const drawX = this.x, drawY = this.y - this.z;
+        // Posição projetada pela câmera diagonal; altura (z) sobe na vertical
+        // da tela e a sombra fica no ponto projetado do gramado, como no
+        // Futebol 96 (a distância bola-sombra mostra a altura).
+        const s = persp(this.y) * viewZoom;
+        const sp = worldToScreen(this.x, this.y);
+        const drawX = sp.x, drawY = sp.y - this.z * viewZoom;
         const r = this.radius * s;
 
         const shadowScale = clamp(1 - this.z / 140, 0.25, 1);
         ctx.fillStyle = `rgba(0,0,0,${0.35 * shadowScale})`;
         ctx.beginPath();
-        ctx.ellipse(this.x, this.y + 4 * s, r * 1.2 * shadowScale, r * 0.55 * shadowScale, 0, 0, Math.PI * 2);
+        ctx.ellipse(sp.x, sp.y + 4 * s, r * 1.2 * shadowScale, r * 0.55 * shadowScale, 0, 0, Math.PI * 2);
         ctx.fill();
 
         if (this.isSupercharged) {
             this.trail.forEach((pos, i) => {
+                const tp = worldToScreen(pos.x, pos.y);
                 ctx.globalAlpha = (i / this.trail.length) * 0.7;
                 ctx.fillStyle = '#FFFFFF';
-                ctx.beginPath(); ctx.arc(pos.x, pos.y - pos.z, r * 0.5, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(tp.x, tp.y - pos.z * viewZoom, r * 0.5, 0, Math.PI * 2); ctx.fill();
             });
             ctx.globalAlpha = 1;
         }

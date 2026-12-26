@@ -8,7 +8,8 @@ function drawChargeBar() {
     if (activePlayer && (activePlayer.isChargingShoot || activePlayer.isChargingLongPass)) {
         const maxCharge = activePlayer.isChargingLongPass ? 30 : 12;
         const pct = clamp(activePlayer.chargeAmount / maxCharge, 0, 1);
-        const bw = 60, bx2 = activePlayer.x - bw / 2, by2 = activePlayer.y + 42;
+        const sp = worldToScreen(activePlayer.x, activePlayer.y);
+        const bw = 60, bx2 = sp.x - bw / 2, by2 = sp.y + 42;
         ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(bx2, by2, bw, 6);
         ctx.fillStyle = activePlayer.isChargingLongPass ? '#58d6ff' : (pct > 0.7 ? '#FF3333' : '#FFEA00');
         ctx.fillRect(bx2, by2, bw * pct, 6);

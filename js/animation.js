@@ -35,7 +35,8 @@ function spawnConfettiRain(x, count) {
             x: x + (Math.random() - 0.5) * 80, y: -10 - Math.random() * 40,
             vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 2,
             g: 0.01, life: 220 + Math.random() * 80, color: colors[Math.floor(Math.random() * colors.length)],
-            size: 2 + Math.random() * 3, rot: Math.random() * Math.PI
+            size: 2 + Math.random() * 3, rot: Math.random() * Math.PI,
+            screen: true // chuva de papel é em coordenadas de tela, não do campo
         });
     }
 }
@@ -47,7 +48,10 @@ function updateParticles() {
 
 function drawParticles() {
     particles.forEach(p => {
-        ctx.save(); ctx.globalAlpha = clamp(p.life / 40, 0, 1); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+        // Confete de gol nasce em coordenadas do campo: projeta pela câmera
+        // diagonal. Papel picado de tela (screen) fica onde está.
+        const sp = p.screen ? p : worldToScreen(p.x, p.y);
+        ctx.save(); ctx.globalAlpha = clamp(p.life / 40, 0, 1); ctx.translate(sp.x, sp.y); ctx.rotate(p.rot);
         ctx.fillStyle = p.color; ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size); ctx.restore();
     });
     ctx.globalAlpha = 1;

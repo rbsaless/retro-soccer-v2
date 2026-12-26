@@ -406,50 +406,60 @@ function enterVarFreeze() {
     if (review.passSnapshot) applyReplaySnapshot(review.passSnapshot);
     // Enquadra o lance: meio do caminho entre atacante e linha da defesa.
     camera.x = clamp((review.info.receiverX + review.info.lineX) / 2,
-        canvas.width / 2, WORLD_W - canvas.width / 2);
+        FIELD_LEFT + 170, FIELD_RIGHT - 170);
     camera.y = clamp(review.info.receiverY,
-        canvas.height / 2, WORLD_H - canvas.height / 2);
+        FIELD_TOP + 170, FIELD_BOTTOM - 170);
     review.phase = 'FREEZE';
     review.timer = 165;
 }
 
-// Linhas do impedimento no congelamento (coordenadas do campo).
+// Linhas do impedimento no congelamento. As formas são desenhadas no plano
+// do gramado (projeção diagonal da câmera) e os rótulos em coordenadas de
+// tela, para o texto não sair inclinado/deformado.
 function drawVarLines() {
     const review = varReview;
     if (!review || review.phase !== 'FREEZE') return;
     const info = review.info;
     ctx.save();
+    applyGroundTransform();
     // Faixa entre as duas linhas: verde se legal, vermelha se impedido.
     const x0 = Math.min(info.lineX, info.receiverX);
     const x1 = Math.max(info.lineX, info.receiverX);
     ctx.fillStyle = info.offside ? 'rgba(255,59,59,0.20)' : 'rgba(46,204,113,0.20)';
     ctx.fillRect(x0, FIELD_TOP, Math.max(2, x1 - x0), FIELD_H);
-    const drawLine = (x, color, label, labelY) => {
+    const drawLine = (x, color) => {
         ctx.strokeStyle = color;
         ctx.lineWidth = 5;
         ctx.setLineDash([26, 14]);
         ctx.beginPath(); ctx.moveTo(x, FIELD_TOP); ctx.lineTo(x, FIELD_BOTTOM); ctx.stroke();
         ctx.setLineDash([]);
-        pixelText(label, x, labelY, 17, color, 'center');
     };
-    drawLine(info.lineX, '#58d6ff', 'DEFESA', info.defenderY - 86);
-    drawLine(info.receiverX, info.offside ? '#ff3b3b' : '#2ecc71',
-        String(info.receiverName || 'ATACANTE').toUpperCase(), info.receiverY - 86);
-    // Círculos no atacante e no defensor da linha.
+    drawLine(info.lineX, '#58d6ff');
+    drawLine(info.receiverX, info.offside ? '#ff3b3b' : '#2ecc71');
+    // Círculos no atacante e no defensor da linha (viram elipses no ângulo).
     [[info.receiverX, info.receiverY, info.offside ? '#ff3b3b' : '#2ecc71'],
      [info.defenderX, info.defenderY, '#58d6ff']].forEach(([x, y, color]) => {
         ctx.strokeStyle = color; ctx.lineWidth = 5;
         ctx.beginPath(); ctx.arc(x, y, 46, 0, Math.PI * 2); ctx.stroke();
     });
     // Linha da bola, quando ela é quem salva o lance.
-    if (Math.abs(info.ballX - info.lineX) > 8) {
+    const showBallLine = Math.abs(info.ballX - info.lineX) > 8;
+    if (showBallLine) {
         ctx.strokeStyle = 'rgba(255,234,0,0.85)';
         ctx.lineWidth = 3;
         ctx.setLineDash([10, 12]);
         ctx.beginPath(); ctx.moveTo(info.ballX, FIELD_TOP); ctx.lineTo(info.ballX, FIELD_BOTTOM); ctx.stroke();
         ctx.setLineDash([]);
-        pixelText('BOLA', info.ballX, info.receiverY + 96, 15, '#FFEA00', 'center');
     }
+    resetTransform();
+    const label = (text, wx, wy, size, color) => {
+        const sp = worldToScreen(wx, wy);
+        pixelText(text, sp.x, sp.y, size, color, 'center');
+    };
+    label('DEFESA', info.lineX, info.defenderY - 86, 17, '#58d6ff');
+    label(String(info.receiverName || 'ATACANTE').toUpperCase(), info.receiverX, info.receiverY - 86,
+        17, info.offside ? '#ff3b3b' : '#2ecc71');
+    if (showBallLine) label('BOLA', info.ballX, info.receiverY + 96, 15, '#FFEA00');
     ctx.restore();
 }
 

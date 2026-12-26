@@ -486,7 +486,9 @@ function setupPenaltyKick() {
     ball.owner = null; ball.intendedReceiver = null;
     ball.x = spotX; ball.y = FIELD_MID_Y; ball.z = 0;
     ball.vx = 0; ball.vy = 0; ball.vz = 0; ball.isSupercharged = false; ball.trail = [];
-    camera.x = FIELD_RIGHT - 330; camera.y = FIELD_MID_Y;
+    // Enquadramento no ângulo diagonal: gol em caixa inteiro na tela,
+    // cobrador e bola à esquerda dele.
+    camera.x = FIELD_RIGHT - 202; camera.y = FIELD_MID_Y + 104;
     renderPenaltyPanel();
 }
 
@@ -563,9 +565,9 @@ function finishPenaltyKick() {
 function updatePenaltyShootout() {
     const ps = penaltyShootout;
     if (!ps) return;
-    // Câmera fixa na área da cobrança.
-    camera.x = clamp(FIELD_RIGHT - 330, canvas.width / 2, WORLD_W - canvas.width / 2);
-    camera.y = clamp(FIELD_MID_Y, canvas.height / 2, WORLD_H - canvas.height / 2);
+    // Câmera fixa na área da cobrança (enquadramento diagonal, ver setup).
+    camera.x = FIELD_RIGHT - 202;
+    camera.y = FIELD_MID_Y + 104;
 
     if (ps.phase === 'AIM') {
         if (ps.shooter) ps.shooter.animPhase += 0.06;

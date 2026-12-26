@@ -40,8 +40,75 @@ const camera = { x: FIELD_MID_X, y: FIELD_MID_Y };
 function updateCamera(targetX, targetY, ease) {
     camera.x = lerp(camera.x, targetX, ease);
     camera.y = lerp(camera.y, targetY, ease);
-    camera.x = clamp(camera.x, canvas.width / 2, WORLD_W - canvas.width / 2);
-    camera.y = clamp(camera.y, canvas.height / 2, WORLD_H - canvas.height / 2);
+    // No ângulo diagonal a câmera pode chegar mais perto das linhas de fundo
+    // do que na vista reta, senão a caixa do gol fica cortada na borda da
+    // tela justamente no ataque (o entorno aparece atrás do gol, como no
+    // Futebol 96).
+    camera.x = clamp(camera.x, FIELD_LEFT + 170, FIELD_RIGHT - 170);
+    camera.y = clamp(camera.y, FIELD_TOP + 170, FIELD_BOTTOM - 170);
+}
+
+// ======================================================
+// CÂMERA DIAGONAL ESTILO FUTEBOL BRASILEIRO 96 (SNES)
+// ======================================================
+// Só a PROJEÇÃO visual muda: posições, física, IA e controles continuam nas
+// coordenadas retas do mundo (x = comprimento, y = largura). O plano do
+// gramado é projetado por uma transformação afim: o eixo do comprimento
+// corre na diagonal da tela (desce para a direita, ~18°) e o eixo da largura
+// desce para a esquerda, comprimido — vista inclinada, meio isométrica, de
+// cima e de lado, como no Futebol 96. Jogadores, juiz e bola NÃO são
+// deformados por essa transformação: só a posição deles é projetada e o
+// sprite continua desenhado em pé, na vertical da tela.
+const CAM_AX = 1.035, CAM_AY = 0.345;   // eixo do comprimento (+x) na tela
+const CAM_BX = -0.391, CAM_BY = 0.667;  // eixo da largura (+y) na tela
+let viewShakeX = 0, viewShakeY = 0, viewZoom = 1;
+function setView(shakeX, shakeY, zoom) {
+    viewShakeX = shakeX || 0; viewShakeY = shakeY || 0; viewZoom = zoom || 1;
+}
+// Ponto do campo -> ponto da tela (câmera centrada no meio da tela).
+function worldToScreen(x, y) {
+    const dx = x - camera.x, dy = y - camera.y;
+    return {
+        x: canvas.width / 2 + (dx * CAM_AX + dy * CAM_BX) * viewZoom + viewShakeX,
+        y: canvas.height / 2 + (dx * CAM_AY + dy * CAM_BY) * viewZoom + viewShakeY
+    };
+}
+// Profundidade na tela (maior = mais perto da câmera = desenha depois).
+function depthOf(x, y) {
+    return (x - camera.x) * CAM_AY + (y - camera.y) * CAM_BY;
+}
+// Aplica a projeção ao contexto: tudo que for desenhado em coordenadas do
+// mundo (gramado, linhas, torcida, linhas do VAR) sai no ângulo diagonal.
+function applyGroundTransform() {
+    ctx.setTransform(
+        CAM_AX * viewZoom, CAM_AY * viewZoom,
+        CAM_BX * viewZoom, CAM_BY * viewZoom,
+        canvas.width / 2 - (camera.x * CAM_AX + camera.y * CAM_BX) * viewZoom + viewShakeX,
+        canvas.height / 2 - (camera.x * CAM_AY + camera.y * CAM_BY) * viewZoom + viewShakeY
+    );
+}
+function resetTransform() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+// Fundo fora do campo projetado (entorno de terra/arquibancada do Futebol 96).
+function drawSurround() {
+    resetTransform();
+    const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    g.addColorStop(0, '#173d24');
+    g.addColorStop(1, '#0d2a18');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+// Desenha jogadores (+ juiz, se pedido) e os dois gols ordenados pela
+// profundidade projetada, para quem está na frente cobrir quem está atrás
+// e a rede do gol ficar por cima de quem está dentro dele (dá pra ver o
+// goleiro através da rede, como no Futebol 96).
+function drawActorsSorted(includeReferee) {
+    const entries = allPlayers.map(p => ({ depth: depthOf(p.x, p.y), draw: () => p.draw(ctx) }));
+    if (includeReferee) entries.push({ depth: depthOf(referee.x, referee.y), draw: () => drawReferee() });
+    [FIELD_LEFT, FIELD_RIGHT].forEach((gx, side) => {
+        entries.push({ depth: depthOf(gx, FIELD_MID_Y), draw: () => drawGoal96(gx, side) });
+    });
+    entries.sort((a, b) => a.depth - b.depth);
+    entries.forEach(e => e.draw());
 }
 
 let myTeamData = null;
@@ -897,33 +964,105 @@ function buildPitchTexture() {
     pitchTexture = off;
 }
 
+// ======================================================
+// GOL EM CAIXA 3D ESTILO FUTEBOL BRASILEIRO 96
+// ======================================================
+// Caixa com profundidade de verdade no ângulo da câmera: traves e travessão
+// brancos e grossos na boca do gol, fundo inclinado (mais baixo atrás),
+// rede semitransparente cinza de malha diagonal fina nos painéis do fundo,
+// das laterais e do teto inclinado — dá pra ver o goleiro através dela.
+// A rede é estática, como no original. Desenhado em coordenadas de tela:
+// a base de cada ponto vem da projeção do campo e a altura sobe na vertical.
+const GOAL_HEIGHT = 82;        // altura do travessão na tela (acima do goleiro)
+const GOAL_BACK_HEIGHT = 46;   // altura do fundo inclinado
+const GOAL_DEPTH_WORLD = 105;  // profundidade da caixa, em unidades do campo
+function drawGoal96(gx, side) {
+    const dir = side === 0 ? -1 : 1; // para fora do campo
+    const z = viewZoom;
+    // Cantos da boca do gol e do fundo, projetados do campo.
+    const mouthTop = worldToScreen(gx, GOAL_TOP);
+    const mouthBottom = worldToScreen(gx, GOAL_BOTTOM);
+    const backTop = worldToScreen(gx + dir * GOAL_DEPTH_WORLD, GOAL_TOP);
+    const backBottom = worldToScreen(gx + dir * GOAL_DEPTH_WORLD, GOAL_BOTTOM);
+    const up = (p, h) => ({ x: p.x, y: p.y - h * z });
+    const mT = up(mouthTop, GOAL_HEIGHT), mB = up(mouthBottom, GOAL_HEIGHT);
+    const bT = up(backTop, GOAL_BACK_HEIGHT), bB = up(backBottom, GOAL_BACK_HEIGHT);
+
+    // Sombra da caixa no gramado.
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(mouthTop.x, mouthTop.y); ctx.lineTo(mouthBottom.x, mouthBottom.y);
+    ctx.lineTo(backBottom.x, backBottom.y); ctx.lineTo(backTop.x, backTop.y);
+    ctx.closePath(); ctx.fill();
+
+    // Painéis da rede: fundo, lateral de cima, lateral de baixo e teto inclinado.
+    const panels = [
+        [backTop, backBottom, bB, bT],          // fundo
+        [mouthTop, backTop, bT, mT],            // lateral (trave de cima)
+        [mouthBottom, backBottom, bB, mB],      // lateral (trave de baixo)
+        [mT, mB, bB, bT]                        // teto inclinado
+    ];
+    panels.forEach(panel => drawNetPanel(panel, z));
+
+    // Estrutura: fundo e trilhos laterais mais finos, boca do gol grossa.
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const rail = (a, b, w, color) => {
+        ctx.strokeStyle = color; ctx.lineWidth = w * z;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    };
+    const frameBack = '#cfd8dc', frameFront = '#ffffff';
+    rail(backTop, bT, 3.5, frameBack);
+    rail(backBottom, bB, 3.5, frameBack);
+    rail(bT, bB, 3.5, frameBack);
+    rail(mT, bT, 3, frameBack);
+    rail(mB, bB, 3, frameBack);
+    rail(mouthTop, backTop, 2.5, frameBack);
+    rail(mouthBottom, backBottom, 2.5, frameBack);
+    // Sombra leve atrás das traves da frente, para destacar do gramado.
+    const sh = (p) => ({ x: p.x + 2 * z, y: p.y + 2 * z });
+    rail(sh(mouthTop), sh(mT), 7, 'rgba(0,0,0,0.30)');
+    rail(sh(mouthBottom), sh(mB), 7, 'rgba(0,0,0,0.30)');
+    rail(sh(mT), sh(mB), 7, 'rgba(0,0,0,0.30)');
+    rail(mouthTop, mT, 7, frameFront);
+    rail(mouthBottom, mB, 7, frameFront);
+    rail(mT, mB, 7, frameFront);
+}
+// Um painel da rede: véu semitransparente + malha diagonal fina recortada
+// no formato do painel.
+function drawNetPanel(points, z) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(205,220,226,0.14)';
+    ctx.fill();
+    ctx.clip();
+    const xs = points.map(p => p.x), ys = points.map(p => p.y);
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minY = Math.min(...ys), maxY = Math.max(...ys);
+    const step = 9 * z, span = (maxX - minX) + (maxY - minY);
+    ctx.strokeStyle = 'rgba(232,240,243,0.42)';
+    ctx.lineWidth = Math.max(0.7, 1 * z);
+    ctx.beginPath();
+    for (let d = -span; d < span; d += step) {
+        ctx.moveTo(minX + d, minY); ctx.lineTo(minX + d + (maxY - minY), maxY);
+        ctx.moveTo(minX + d, maxY); ctx.lineTo(minX + d + (maxY - minY), minY);
+    }
+    ctx.stroke();
+    ctx.restore();
+}
 function drawGoals() {
-    [FIELD_LEFT, FIELD_RIGHT].forEach((gx, side) => {
-        const dir = side === 0 ? -1 : 1;
-        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-        ctx.lineWidth = 1;
-        const depth = GOAL_NET_DEPTH;
-        for (let i = 0; i <= 7; i++) {
-            const yy = GOAL_TOP + i * (GOAL_HALF * 2 / 7);
-            ctx.beginPath(); ctx.moveTo(gx, yy); ctx.lineTo(gx + depth * dir, yy); ctx.stroke();
-        }
-        for (let i = 0; i <= 5; i++) {
-            const xx = gx + (depth * i / 5) * dir;
-            ctx.beginPath(); ctx.moveTo(xx, GOAL_TOP); ctx.lineTo(xx, GOAL_BOTTOM); ctx.stroke();
-        }
-        ctx.fillStyle = '#eeeeee';
-        ctx.fillRect(gx + (dir < 0 ? -4 : 0), GOAL_TOP - 5, 4, GOAL_BOTTOM - GOAL_TOP + 10);
-        ctx.fillRect(gx - (dir < 0 ? 4 : 0), GOAL_TOP - 5, dir * depth, 4);
-        ctx.fillRect(gx - (dir < 0 ? 4 : 0), GOAL_BOTTOM, dir * depth, 4);
-    });
+    [FIELD_LEFT, FIELD_RIGHT].forEach((gx, side) => drawGoal96(gx, side));
 }
 
 function drawReferee() {
     // Árbitro no mesmo estilo voxel dos jogadores: camisa preta de árbitro com
     // faixa no peito, calção preto, meião preto, apito no cordão e cartões no
     // bolso (o cartão sobe na mão quando ele aplica um, via referee.cardFlash).
-    const s = persp(referee.y) * 1.35;
-    const x = referee.x, y = referee.y;
+    const s = persp(referee.y) * 1.35 * viewZoom;
+    const sp = worldToScreen(referee.x, referee.y);
+    const x = sp.x, y = sp.y;
     const swing = referee.moving ? Math.sin(referee.animPhase) * 6 * s : 0;
     const skin = '#c88958', hair = '#241a12';
     const shirt = '#15151c', shorts = '#0b0b10', trim = '#FFEA00';
@@ -1341,27 +1480,24 @@ function step() {
         shakeDx = (Math.random() - 0.5) * screenShake; shakeDy = (Math.random() - 0.5) * screenShake;
         screenShake *= 0.85; if (screenShake < 0.5) screenShake = 0;
     }
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const panX = canvas.width / 2 - camera.x + shakeDx, panY = canvas.height / 2 - camera.y + shakeDy;
-    ctx.translate(panX, panY);
-
+    // Câmera diagonal estilo Futebol 96: o plano do gramado é projetado no
+    // ângulo inclinado; jogadores, juiz, bola e gols são desenhados depois,
+    // em coordenadas de tela, em pé e sem deformação.
+    setView(shakeDx, shakeDy, 1);
+    drawSurround();
+    applyGroundTransform();
     if (!pitchTexture) buildPitchTexture();
     ctx.drawImage(pitchTexture, 0, 0);
     drawCrowd(time);
-    drawGoals();
-    if (matchState === 'PLAYING' || matchState === 'INTRO_WALK' || matchState === 'INTRO_LINEUP' || matchState === 'INTRO_ROSTERS' || matchState === 'INTRO_DISPERSE') {
-        drawReferee();
-    }
+    resetTransform();
 
     if (matchState === 'INTRO_WALK' || matchState === 'INTRO_LINEUP' || matchState === 'INTRO_ROSTERS' || matchState === 'INTRO_DISPERSE') {
         handleIntroAnimation();
-        allPlayers.sort((a, b) => a.y - b.y);
-        allPlayers.forEach(p => p.draw(ctx));
+        drawActorsSorted(true);
     } else if (matchState === 'PLAYING' && frozenShowing) {
         // Replay do gol / VAR / apito: só os snapshots se mexem; relógio,
         // bola e jogadores da partida de verdade ficam intactos.
-        allPlayers.sort((a, b) => a.y - b.y);
-        allPlayers.forEach(p => p.draw(ctx));
+        drawActorsSorted(true);
         ball.draw(ctx);
         if (varShowing) drawVarLines();
         updateParticles(); drawParticles();
@@ -1427,22 +1563,18 @@ function step() {
 
         updateMatchTactics(); // contra-ataque (troca de posse) + mentalidade da CPU
         allPlayers.forEach(p => { p.isActive = (p === activePlayer) && !isGoalScored; p.update(p.teamId === globalPossession); });
-        allPlayers.sort((a, b) => a.y - b.y);
-        allPlayers.forEach(p => p.draw(ctx));
+        drawActorsSorted(true);
         ball.draw(ctx);
         drawChargeBar();
         updateParticles(); drawParticles();
         recordReplayFrame();
     } else if (matchState === 'PENALTIES') {
         updatePenaltyShootout();
-        drawReferee();
-        allPlayers.sort((a, b) => a.y - b.y);
-        allPlayers.forEach(p => p.draw(ctx));
+        drawActorsSorted(true);
         ball.draw(ctx);
         updateParticles(); drawParticles();
     } else if (matchState === 'HALFTIME' || matchState === 'FULLTIME') {
-        allPlayers.sort((a, b) => a.y - b.y);
-        allPlayers.forEach(p => p.draw(ctx));
+        drawActorsSorted(false);
         ball.draw(ctx);
         updateParticles(); drawParticles();
     }

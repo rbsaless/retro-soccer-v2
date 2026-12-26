@@ -218,6 +218,31 @@ function updateMatchTactics() {
     if (ownerTeam && lastPossessionTeamForTactics && ownerTeam !== lastPossessionTeamForTactics) {
         // Roubou a bola: janela de contra-ataque para quem recuperou.
         counterAttackUntilFrame[ownerTeam] = tacticsFrame + 260;
+        // Quem perdeu a bola com muita gente adiantada paga a recomposição.
+        // O jogador mais perto pode contrapressionar na hora; o segundo
+        // demora pouco; os demais, principalmente com linha alta, muitos
+        // na área e perna cansada, precisam virar e voltar para o gol.
+        if (typeof allPlayers !== 'undefined' && typeof ball !== 'undefined') {
+            const losingTeam = lastPossessionTeamForTactics;
+            const losingTac = effectiveTactics(losingTeam);
+            const byDistance = allPlayers
+                .filter(p => p.teamId === losingTeam && p.role !== 'GK')
+                .sort((a, b) => Math.hypot(a.x - ball.x, a.y - ball.y) -
+                    Math.hypot(b.x - ball.x, b.y - ball.y));
+            byDistance.forEach((p, index) => {
+                if (index === 0) { p.recoveryTimer = 0; return; }
+                const ahead = (p.x - ball.x) * p.attackDir;
+                if (ahead < 45) return;
+                const exposure = clamp(ahead / 520, 0, 1.25);
+                const risk = Math.max(0, losingTac.lineN) * 24 +
+                    Math.max(0, losingTac.box - 3) * 7 +
+                    Math.max(0, losingTac.m) * 6;
+                const tired = (100 - (p.stamina || 100)) * 0.28;
+                const delay = Math.round((28 + exposure * 58 + risk * 1.45 + tired) *
+                    (index === 1 ? 0.50 : 1));
+                p.recoveryTimer = Math.max(p.recoveryTimer || 0, clamp(delay, 14, 168));
+            });
+        }
     }
     if (ownerTeam) lastPossessionTeamForTactics = ownerTeam;
     if (tacticsFrame % 45 !== 0) return;

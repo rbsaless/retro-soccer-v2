@@ -1297,7 +1297,7 @@ function resetPositionsForKickoff() {
     if (typeof pendingOffside !== 'undefined') pendingOffside = null;
     allPlayers.forEach(p => {
         p.x = getKickoffX(p.baseX, p.teamId); p.y = p.baseY;
-        p.vx = 0; p.vy = 0; p.sprintTrail = []; p.kickCooldown = 0; p.celebSlot = null; p.dribbleTimer = 0; p.makingRun = false; p.runTimer = 0;
+        p.vx = 0; p.vy = 0; p.sprintTrail = []; p.kickCooldown = 0; p.celebSlot = null; p.dribbleTimer = 0; p.makingRun = false; p.runTimer = 0; p.recoveryTimer = 0;
     });
     ball.x = FIELD_MID_X; ball.y = FIELD_MID_Y; ball.z = 0; ball.vx = 0; ball.vy = 0; ball.vz = 0; ball.owner = null; ball.intendedReceiver = null;
     globalPossession = 0; activePlayer = null;

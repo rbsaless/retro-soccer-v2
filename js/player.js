@@ -256,11 +256,16 @@ function chooseAttackOption(options) {
 class Player {
     // squadPlayer: { name, number, pos, attrs: {PAS,PAC,CHU,DRI,DEF,FIS,GOL}, overall }
     // vem do elenco de 22 jogadores gerado em squad.js (generateSquadForTeam)
-    constructor(shirt, shorts, sock, trim, teamId, role, px, py, squadPlayer) {
+    constructor(shirt, shorts, sock, trim, teamId, role, px, py, squadPlayer, kitInfo) {
         this.baseX = fx(px); this.baseY = fy(py);
         this.x = this.baseX; this.y = this.baseY;
         this.vx = 0; this.vy = 0;
         this.shirt = shirt; this.shorts = shorts; this.sock = sock; this.trim = trim;
+        // Padrão da camisa (listras/faixa/lisa) vindo dos dados do time;
+        // goleiro sempre camisa lisa de manga comprida com luvas.
+        this.kitPattern = role === 'GK' ? 'solid' : ((kitInfo && kitInfo.pattern) || 'solid');
+        this.shirt2 = (kitInfo && kitInfo.shirt2) || trim;
+        this.poseKind = null; this.poseTimer = 0; // pose visual temporária (passe/carrinho/queda)
         this.teamId = teamId; this.role = role;
         this.number = squadPlayer.number;
         this.pname = squadPlayer.name;
@@ -301,6 +306,7 @@ class Player {
     }
 
     update(teamHasPossession) {
+        if (this.poseTimer > 0) this.poseTimer--;
         if (matchState !== 'PLAYING' && matchState !== 'HALFTIME' && matchState !== 'FULLTIME') return;
 
         if (isGoalScored) { this.updateCelebration(); return; }
@@ -726,6 +732,7 @@ class Player {
 
     tryTackle() {
         if (this.isSentOff || this.kickCooldown > 0) return;
+        this.poseKind = 'tackle'; this.poseTimer = 16;
 
         let bestTarget = null, bestDist = Infinity;
         allPlayers.forEach(p => {
@@ -785,6 +792,7 @@ class Player {
             ball.vx = Math.cos(shotAngle) * power; ball.vy = Math.sin(shotAngle) * power; ball.vz = loft;
             ball.isSupercharged = charged;
             ball.owner = null; ball.intendedReceiver = null; ball.gkHands = false; this.kickCooldown = 20; globalPossession = this.teamId;
+            this.poseKind = 'kick'; this.poseTimer = 14;
             if (this.teamId === 1) stats.shots1++; else stats.shots2++;
             return;
         } else if (actionType === 'pass') {
@@ -863,6 +871,8 @@ class Player {
         const dx = tx - this.x, dy = ty - this.y, len = Math.hypot(dx, dy) || 1;
         ball.vx = (dx / len) * power; ball.vy = (dy / len) * power; ball.vz = loft;
         ball.isSupercharged = false; ball.owner = null; ball.gkHands = false; this.kickCooldown = 18; globalPossession = this.teamId;
+        this.poseKind = (actionType === 'pass' || aiKickType === 'PASS') ? 'pass' : 'kick';
+        this.poseTimer = this.poseKind === 'pass' ? 11 : 14;
         if (actionType === 'launch') ball.intendedReceiver = null;
         // Finalização conta quando a bola é chutada em direção ao gol
         // adversário de perto o bastante, venha de chute, passe ou chutão.
@@ -906,102 +916,44 @@ class Player {
             ctx.beginPath(); ctx.ellipse(x, y + 17 * s, 17 * s, 7.5 * s, 0, 0, Math.PI * 2); ctx.stroke();
         }
 
-        // PROTÓTIPO: um único jogador (marcado em match.js) usa o modelo
-        // estilo Futebol 96 para o Rômulo aprovar o visual. Os demais
-        // continuam no modelo voxel até ele aprovar a troca de todos.
-        if (this.prototype96) {
-            const svx = this.facingX * CAM_AX + this.facingY * CAM_BX;
-            const svy = this.facingX * CAM_AY + this.facingY * CAM_BY;
-            const view = svy < -0.32 ? (Math.abs(svx) > 0.75 ? 'diagBack' : 'back')
-                : svy > 0.32 ? (Math.abs(svx) > 0.75 ? 'diagFront' : 'front') : 'side';
-            const pose = celebrating ? 'celebrate'
-                : this.kickCooldown > 13 ? 'kick'
-                : this.moving ? 'run' : 'stand';
-            drawPlayer96(ctx, x, y + 17 * s - jump, 56 * s, {
-                view, pose, flip: svx < 0, phase: this.animPhase,
-                number: this.number, skin: this.skinTone, hair: this.hairColor,
-                kit: {
-                    shirt: this.shirt, shirt2: this.trim, pattern: 'solid',
-                    shorts: this.shorts, sock: this.sock, trim: this.trim,
-                },
-            });
-            return;
-        }
-
-        const drawY = y - jump;
-        const swing = this.moving ? Math.sin(this.animPhase) * 6 * s : Math.sin(Date.now() / 500) * 0.6;
-        const legOffsetX = this.facingX * 2;
-        const skin = this.skinTone || '#e0a97a';
-        const hair = this.hairColor || '#3a2a1a';
-
-        // ---- PERNAS: meião em bloco voxel + chuteira (bloco escuro) na ponta ----
-        const legW = 3.4 * s, legH = 7.6 * s, shoeH = 3.2 * s;
-        const legLx = x - 4.7 * s + legOffsetX * 0.3, legLy = drawY + 6 * s + swing * 0.3;
-        const legRx = x + 1.3 * s + legOffsetX * 0.3, legRy = drawY + 6 * s - swing * 0.3;
-        voxelBlock(ctx, legLx, legLy, legW, legH, this.sock);
-        voxelBlock(ctx, legRx, legRy, legW, legH, this.sock);
-        voxelBlock(ctx, legLx - 0.3 * s, legLy + legH, legW + 0.6 * s, shoeH, '#181818', 8, 30);
-        voxelBlock(ctx, legRx - 0.3 * s, legRy + legH, legW + 0.6 * s, shoeH, '#181818', 8, 30);
-
-        // ---- TRONCO: camisa em bloco voxel com aresta lateral sombreada ----
-        const bodyW = 14 * s, bodyH = 16 * s, bodyX = x - bodyW / 2, bodyY = drawY - 12 * s;
-        voxelBlock(ctx, bodyX, bodyY, bodyW, bodyH, this.shirt, 24, 26);
-
-        ctx.strokeStyle = this.trim || '#ffffff';
-        ctx.lineWidth = 1.5 * s;
-        ctx.beginPath(); ctx.moveTo(bodyX, drawY - 4 * s); ctx.lineTo(bodyX + bodyW, drawY - 4 * s); ctx.stroke();
-
-        ctx.fillStyle = 'rgba(0,0,0,0.55)';
-        ctx.font = `${7 * s}px "Press Start 2P"`;
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(String(this.number), x, drawY - 3 * s);
-
-        // ---- CALÇÃO ----
-        voxelBlock(ctx, x - 6 * s, drawY + 2 * s, 12 * s, 6 * s, this.shorts, 22, 22);
-
-        // ---- BRAÇOS: bloco de manga (cor da camisa) + mão (pele) na ponta ----
-        const armW = 3 * s, armH = celebrating ? 12 * s : 9 * s;
-        if (celebrating) {
-            const armLx = x - 9.5 * s, armRx = x + 6.5 * s, armY = drawY - 20 * s;
-            voxelBlock(ctx, armLx, armY, armW, armH, this.shirt, 24, 26);
-            voxelBlock(ctx, armRx, armY, armW, armH, this.shirt, 24, 26);
-            voxelBlock(ctx, armLx, armY - 3 * s, armW, 3 * s, skin, 18, 20);
-            voxelBlock(ctx, armRx, armY - 3 * s, armW, 3 * s, skin, 18, 20);
-        } else {
-            const armSwing = this.moving ? Math.sin(this.animPhase + Math.PI) * 4 * s : 0;
-            const armLx = x - 9.5 * s, armLy = drawY - 9 * s + armSwing * 0.3;
-            const armRx = x + 6.5 * s, armRy = drawY - 9 * s - armSwing * 0.3;
-            voxelBlock(ctx, armLx, armLy, armW, armH, this.shirt, 24, 26);
-            voxelBlock(ctx, armRx, armRy, armW, armH, this.shirt, 24, 26);
-            voxelBlock(ctx, armLx, armLy + armH - 1 * s, armW, 3 * s, skin, 18, 20);
-            voxelBlock(ctx, armRx, armRy + armH - 1 * s, armW, 3 * s, skin, 18, 20);
-        }
-
-        // ---- CABEÇA: bloco de pele + bloco de cabelo por cima (estilo voxel) ----
-        const headW = 10.5 * s, headH = 9.5 * s;
-        const headX = x - headW / 2, headY = drawY - 21 * s;
-        voxelBlock(ctx, headX, headY, headW, headH, skin, 18, 18);
-        const hairH = 4.2 * s;
-        voxelBlock(ctx, headX - 0.4 * s, headY - hairH + 0.8 * s, headW + 0.8 * s, hairH, hair, 22, 24);
-        // sobrancelha/olhos simplificados (dois pontinhos), só quando a escala permite
-        if (s > 0.85) {
-            ctx.fillStyle = 'rgba(0,0,0,0.55)';
-            const eyeY = headY + headH * 0.52, eyeDx = headW * 0.22;
-            ctx.fillRect(x - eyeDx - 0.6 * s, eyeY, 1.2 * s, 1.2 * s);
-            ctx.fillRect(x + eyeDx - 0.6 * s, eyeY, 1.2 * s, 1.2 * s);
-        }
-
+        // Modelo estilo Futebol 96 aprovado pelo Rômulo, agora em todos
+        // os jogadores (linha e goleiros). Direção segue o vetor de
+        // movimento projetado na câmera diagonal.
+        const svx = this.facingX * CAM_AX + this.facingY * CAM_BX;
+        const svy = this.facingX * CAM_AY + this.facingY * CAM_BY;
+        const view = svy < -0.32 ? (Math.abs(svx) > 0.75 ? 'diagBack' : 'back')
+            : svy > 0.32 ? (Math.abs(svx) > 0.75 ? 'diagFront' : 'front') : 'side';
+        const isGK = this.role === 'GK';
+        const gkDiving = isGK && !celebrating && ((this.gkDefending && this.moving) ||
+            (matchState === 'PENALTIES' && this.moving && Math.abs(this.vy) > 0.5));
+        let pose;
+        if (celebrating) pose = 'celebrate';
+        else if (this.poseTimer > 0 && this.poseKind) pose = this.poseKind;
+        else if (gkDiving) pose = 'gkDive';
+        else if (this.kickCooldown > 13) pose = 'kick';
+        else if (this.moving) pose = 'run';
+        else if (isGK) pose = 'gkReady';
+        else pose = 'stand';
+        drawPlayer96Cached(ctx, x, y + 17 * s - jump, 56 * s, {
+            view, pose, flip: svx < 0, phase: this.animPhase,
+            number: this.number, skin: this.skinTone, hair: this.hairColor,
+            longSleeve: isGK, gloves: isGK,
+            kit: {
+                shirt: this.shirt, shirt2: this.shirt2, pattern: this.kitPattern,
+                shorts: this.shorts, sock: this.sock, trim: this.trim,
+            },
+        });
         if (celebrating && Math.floor(Date.now() / 250) % 2 === 0) {
             ctx.fillStyle = 'rgba(255,255,255,0.5)';
             ctx.font = `${9 * s}px "Press Start 2P"`;
             ctx.textAlign = 'center';
-            ctx.fillText('!', x, drawY - 32 * s);
+            ctx.fillText('!', x, y - 34 * s - jump);
         }
     }
 }
 
 // ======================================================
-// PROTÓTIPO JOGADOR ESTILO FUTEBOL 96 (desenho próprio, do zero)
+// JOGADOR ESTILO FUTEBOL 96 (desenho próprio, do zero)
 // Pixel art programática nas proporções observadas do clássico 16-bit:
 // cabeça pequena (~1/6 da altura), tronco largo com camisa (~1/3),
 // calção curto, pernas longas (~metade), meião, chuteira, número nas
@@ -1010,8 +962,9 @@ class Player {
 // Coordenadas internas: grade de 48 unidades de altura, origem no chão
 // (entre os pés), y negativo para cima, +x = direção do olhar/corrida.
 // view: 'front' | 'back' | 'side' | 'diagFront' | 'diagBack'
-// pose: 'stand' | 'run' | 'kick' | 'celebrate'
-// kit: { shirt, shirt2, pattern:'hoops'|'solid', shorts, sock, trim }
+// pose: 'stand'|'run'|'kick'|'pass'|'tackle'|'fall'|'celebrate'|'gkReady'|'gkDive'|'card'
+// kit: { shirt, shirt2, pattern:'hoops'|'stripes'|'sash'|'solid'|'referee', shorts, sock, trim }
+// o.longSleeve / o.gloves: goleiro (manga comprida + luvas)
 // ======================================================
 function drawPlayer96(ctx, x, groundY, height, o) {
     o = o || {};
@@ -1029,7 +982,7 @@ function drawPlayer96(ctx, x, groundY, height, o) {
     const OUT = 'rgba(24,16,10,0.7)';
 
     ctx.save();
-    ctx.translate(x, groundY);
+    ctx.translate(x, groundY + (pose === 'fall' ? height * 0.10 : pose === 'tackle' ? height * 0.05 : 0));
     ctx.scale((o.flip ? -1 : 1) * u, u);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -1083,6 +1036,66 @@ function drawPlayer96(ctx, x, groundY, height, o) {
             { sh: [-hw, -36], el: [-hw - 3.2, -42], hand: [-hw - 4.6, -49], far: true },
             { sh: [hw, -36], el: [hw + 3.2, -42], hand: [hw + 4.6, -49], far: false },
         ];
+    } else if (pose === 'pass') {
+        // passe curto: perna de apoio plantada, outra tocando a bola à frente
+        legs = [
+            { hip: [-2.6, -21], knee: [-3.4, -11.5], foot: [-4.2, -1.2], far: true },
+            { hip: [2.6, -21], knee: [5.6, -14.5], foot: [8.6, -6.5], far: false },
+        ];
+        arms = [
+            { sh: [-hw + lean, -36], el: [-hw - 2.6, -30.5], hand: [-hw - 3.6, -25.5], far: true },
+            { sh: [hw + lean, -36], el: [hw + 2.2, -31.5], hand: [hw + 3.4, -27], far: false },
+        ];
+    } else if (pose === 'tackle') {
+        // carrinho/bote: corpo baixo, perna esticada à frente, outra dobrada
+        legs = [
+            { hip: [-2.6, -19], knee: [-6.5, -13], foot: [-9.5, -4], far: true },
+            { hip: [2.6, -19], knee: [8.5, -10.5], foot: [14.5, -3.5], far: false },
+        ];
+        arms = [
+            { sh: [-hw + lean, -34], el: [-hw - 4, -28], hand: [-hw - 6, -22], far: true },
+            { sh: [hw + lean, -34], el: [hw + 3.4, -29], hand: [hw + 5.4, -24], far: false },
+        ];
+    } else if (pose === 'fall') {
+        // queda após falta: pernas dobradas, braços abertos se apoiando
+        legs = [
+            { hip: [-2.6, -17], knee: [-6, -10], foot: [-8, -2], far: true },
+            { hip: [2.6, -17], knee: [6.5, -11], foot: [9, -4.5], far: false },
+        ];
+        arms = [
+            { sh: [-hw + lean, -32], el: [-hw - 4.4, -27], hand: [-hw - 6.4, -21], far: true },
+            { sh: [hw + lean, -32], el: [hw + 4.4, -27], hand: [hw + 6.4, -21], far: false },
+        ];
+    } else if (pose === 'gkReady') {
+        // goleiro em posição: joelhos dobrados, braços abertos e baixos
+        legs = [
+            { hip: [-2.6, -20], knee: [-5, -12], foot: [-6.2, -1.2], far: true },
+            { hip: [2.6, -20], knee: [5, -12], foot: [6.2, -1.2], far: false },
+        ];
+        arms = [
+            { sh: [-hw, -35.5], el: [-hw - 3.8, -30], hand: [-hw - 4.6, -24.5], far: true },
+            { sh: [hw, -35.5], el: [hw + 3.8, -30], hand: [hw + 4.6, -24.5], far: false },
+        ];
+    } else if (pose === 'gkDive') {
+        // voo do goleiro: braços esticados para o lado da bola, pernas juntas atrás
+        legs = [
+            { hip: [-2.6, -20], knee: [-5.5, -12.5], foot: [-8, -5], far: true },
+            { hip: [2.6, -20], knee: [-1, -12], foot: [-4.5, -3], far: false },
+        ];
+        arms = [
+            { sh: [-hw, -36], el: [hw + 2, -39], hand: [hw + 8.5, -41], far: true },
+            { sh: [hw, -36], el: [hw + 5, -37.5], hand: [hw + 10.5, -38.5], far: false },
+        ];
+    } else if (pose === 'card') {
+        // juiz aplicando cartão: braço direito erguido
+        legs = [
+            { hip: [-2.6, -21], knee: [-3.2, -11.5], foot: [-3.9, -1.2], far: true },
+            { hip: [2.6, -21], knee: [3.2, -11.5], foot: [3.9, -1.2], far: false },
+        ];
+        arms = [
+            { sh: [-hw, -36], el: [-hw - 1.7, -29], hand: [-hw - 0.7, -22], far: true },
+            { sh: [hw, -36], el: [hw + 2.6, -42], hand: [hw + 3.4, -48.5], far: false },
+        ];
     } else {
         const idle = Math.sin(phase) * 0.25;
         legs = [
@@ -1113,7 +1126,17 @@ function drawPlayer96(ctx, x, groundY, height, o) {
         const sl = arm.far ? dark(kit.shirt, 26) : kit.shirt;
         const mid = [(arm.sh[0] + arm.el[0]) / 2, (arm.sh[1] + arm.el[1]) / 2];
         limb([arm.sh, mid], 4.1, sl);                                         // manga
-        limb([mid, arm.el, arm.hand], 3.0, sk);                               // antebraço + mão
+        if (o.longSleeve) {
+            limb([mid, arm.el, arm.hand], 3.4, sl);                           // manga comprida (goleiro)
+        } else {
+            limb([mid, arm.el, arm.hand], 3.0, sk);                           // antebraço + mão
+        }
+        if (o.gloves) {                                                       // luva do goleiro
+            ctx.fillStyle = arm.far ? '#d8d8d8' : '#f4f4f4';
+            ctx.beginPath(); ctx.ellipse(arm.hand[0], arm.hand[1], 2.3, 2.7, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = OUT; ctx.lineWidth = 0.45; ctx.stroke();
+            rect(arm.hand[0] - 1.8, arm.hand[1] - 3.4, 3.6, 1.2, kit.trim);   // punho da luva
+        }
     };
 
     // sombra oval nos pés
@@ -1147,6 +1170,20 @@ function drawPlayer96(ctx, x, groundY, height, o) {
         for (let i = 0, yy = -38; yy < -24; i++, yy += 3.25) {
             rect(-hw - 2, yy, hw * 2 + 4, 3.25, i % 2 ? kit.shirt2 : kit.shirt);
         }
+    } else if (kit.pattern === 'stripes') {
+        // listras verticais largas
+        for (let i = 0, xx = -hw - 2; xx < hw + 2; i++, xx += 3.4) {
+            rect(xx, -38, 3.4, 14, i % 2 ? kit.shirt2 : kit.shirt);
+        }
+    } else if (kit.pattern === 'sash') {
+        rect(-hw - 2, -38, hw * 2 + 4, 14, kit.shirt);
+        // faixa diagonal do ombro ao quadril
+        poly([[-hw - 2, -38], [-hw + 3.2, -38], [hw + 2, -27.5], [hw + 2, -24.5], [hw - 3.2, -24.5], [-hw - 2, -35]], kit.shirt2, false);
+    } else if (kit.pattern === 'referee') {
+        rect(-hw - 2, -38, hw * 2 + 4, 14, kit.shirt);
+        rect(-hw - 2, -33.2, hw * 2 + 4, 2.4, kit.trim);                      // faixa do árbitro
+        rect(hw - 4.6, -36.8, 2.6, 3.2, '#ffffff');                           // escudo
+        rect(hw - 4, -36.2, 1.4, 2, '#c40000');
     } else {
         rect(-hw - 2, -38, hw * 2 + 4, 14, kit.shirt);
         rect(-hw - 2, -38, 2.6, 14, light(kit.shirt, 14));
@@ -1163,14 +1200,14 @@ function drawPlayer96(ctx, x, groundY, height, o) {
     }
     // número nas costas / escudo e número pequeno na frente
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    if (view === 'back' || view === 'diagBack') {
+    if (kit.pattern !== 'referee' && (view === 'back' || view === 'diagBack')) {
         const nx = lean + (view === 'diagBack' ? -0.8 : 0);
         ctx.font = '900 12.5px Arial, sans-serif';
         ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(0,0,0,0.85)';
         ctx.strokeText(String(number), nx, -30.5);
         ctx.fillStyle = '#ffffff';
         ctx.fillText(String(number), nx, -30.5);
-    } else if (view === 'front' || view === 'diagFront') {
+    } else if (kit.pattern !== 'referee' && (view === 'front' || view === 'diagFront')) {
         rect(lean - hw + 1.6, -35.2, 2.6, 3.2, kit.trim);                    // escudo
         rect(lean - hw + 2.2, -34.6, 1.4, 2, kit.shirt2 || kit.shirt);
     }
@@ -1214,6 +1251,38 @@ function drawPlayer96(ctx, x, groundY, height, o) {
         }
     }
     ctx.restore();
+}
+
+// Cache de sprites do modelo 96: com 22 jogadores + juiz desenhando por
+// código a cada quadro pesaria; cada combinação (uniforme, direção, pose,
+// fase da corrida, número, pele/cabelo, tamanho) é renderizada uma vez num
+// canvas fora da tela e depois só copiada. Limite simples de entradas.
+const player96SpriteCache = new Map();
+function drawPlayer96Cached(ctx, x, groundY, height, o) {
+    try {
+        const phaseBucket = o.pose === 'run' ? Math.round(((o.phase % (Math.PI * 2)) / (Math.PI * 2)) * 8) % 8 : 0;
+        height = Math.round(height / 4) * 4; // quantiza p/ reaproveitar cache
+        const key = [height, o.view, o.pose, o.flip ? 1 : 0, phaseBucket,
+            o.number, o.skin, o.hair, o.longSleeve ? 1 : 0, o.gloves ? 1 : 0,
+            o.kit.shirt, o.kit.shirt2, o.kit.pattern, o.kit.shorts, o.kit.sock, o.kit.trim].join('|');
+        let spr = player96SpriteCache.get(key);
+        if (!spr) {
+            if (player96SpriteCache.size > 700) player96SpriteCache.clear();
+            const SS = 2; // supersample p/ não borrar ao copiar
+            const w = Math.ceil(height * 0.95), h = Math.ceil(height * 1.22);
+            const c = document.createElement('canvas');
+            c.width = w * SS; c.height = h * SS;
+            const g = c.getContext('2d');
+            g.scale(SS, SS);
+            const phase = o.pose === 'run' ? phaseBucket / 8 * Math.PI * 2 : (o.phase || 0);
+            drawPlayer96(g, w / 2, h - height * 0.14, height, Object.assign({}, o, { phase }));
+            spr = { c, w, h };
+            player96SpriteCache.set(key, spr);
+        }
+        ctx.drawImage(spr.c, x - spr.w / 2, groundY + height * 0.14 - spr.h, spr.w, spr.h);
+    } catch (e) {
+        drawPlayer96(ctx, x, groundY, height, o);
+    }
 }
 
 // ------------------------------------------------------

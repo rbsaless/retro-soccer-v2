@@ -827,6 +827,7 @@ function applyFoul(tackler, victim, kind) {
     awardCard(tackler.teamId, tackler, cfg.card);
     tackler.kickCooldown = 30;
     victim.kickCooldown = 14;
+    victim.poseKind = 'fall'; victim.poseTimer = 45; // só visual: caído após a falta
 }
 
 let crowdFans = [];
@@ -1057,81 +1058,44 @@ function drawGoals() {
 }
 
 function drawReferee() {
-    // Árbitro no mesmo estilo voxel dos jogadores: camisa preta de árbitro com
-    // faixa no peito, calção preto, meião preto, apito no cordão e cartões no
-    // bolso (o cartão sobe na mão quando ele aplica um, via referee.cardFlash).
+    // Árbitro no mesmo modelo estilo Futebol 96 dos jogadores: camisa
+    // preta com faixa amarela, calção preto, meião preto; cartão sobe na
+    // mão quando ele aplica um (referee.cardFlash).
     const s = persp(referee.y) * 1.35 * viewZoom;
     const sp = worldToScreen(referee.x, referee.y);
     const x = sp.x, y = sp.y;
-    const swing = referee.moving ? Math.sin(referee.animPhase) * 6 * s : 0;
     const skin = '#c88958', hair = '#241a12';
-    const shirt = '#15151c', shorts = '#0b0b10', trim = '#FFEA00';
 
     ctx.fillStyle = 'rgba(0,0,0,0.38)';
     ctx.beginPath(); ctx.ellipse(x, y + 17 * s, 13 * s, 5.5 * s, 0, 0, Math.PI * 2); ctx.fill();
 
-    const legW = 3.4 * s, legH = 7.6 * s, shoeH = 3.2 * s;
-    const legLx = x - 4.7 * s, legLy = y + 6 * s + swing * 0.3;
-    const legRx = x + 1.3 * s, legRy = y + 6 * s - swing * 0.3;
-    voxelBlock(ctx, legLx, legLy, legW, legH, '#15151c');
-    voxelBlock(ctx, legRx, legRy, legW, legH, '#15151c');
-    voxelBlock(ctx, legLx - 0.3 * s, legLy + legH, legW + 0.6 * s, shoeH, '#000000', 8, 30);
-    voxelBlock(ctx, legRx - 0.3 * s, legRy + legH, legW + 0.6 * s, shoeH, '#000000', 8, 30);
-
-    const bodyW = 14 * s, bodyH = 16 * s, bodyX = x - bodyW / 2, bodyY = y - 12 * s;
-    voxelBlock(ctx, bodyX, bodyY, bodyW, bodyH, shirt, 30, 18);
-    // faixa de árbitro + escudo no peito
-    ctx.fillStyle = trim;
-    ctx.fillRect(bodyX, y - 9 * s, bodyW, 2.2 * s);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x + 2.4 * s, y - 6.4 * s, 3.2 * s, 3.8 * s);
-    ctx.fillStyle = '#c40000';
-    ctx.fillRect(x + 3.1 * s, y - 5.8 * s, 1.8 * s, 1.4 * s);
-    // cordão do apito
-    ctx.strokeStyle = '#dddddd'; ctx.lineWidth = Math.max(1, 0.8 * s);
-    ctx.beginPath(); ctx.moveTo(x - 2.6 * s, y - 11 * s); ctx.lineTo(x, y - 4.6 * s); ctx.lineTo(x + 2.6 * s, y - 11 * s); ctx.stroke();
-    ctx.fillStyle = '#e8e8e8';
-    ctx.fillRect(x - 1.4 * s, y - 4.8 * s, 2.8 * s, 1.8 * s);
-
-    voxelBlock(ctx, x - 6 * s, y + 2 * s, 12 * s, 6 * s, shorts, 26, 16);
-
-    const armW = 3 * s, armH = 9 * s;
+    const svx = referee.facingX * CAM_AX + referee.facingY * CAM_BX;
+    const svy = referee.facingX * CAM_AY + referee.facingY * CAM_BY;
+    const view = svy < -0.32 ? (Math.abs(svx) > 0.75 ? 'diagBack' : 'back')
+        : svy > 0.32 ? (Math.abs(svx) > 0.75 ? 'diagFront' : 'front') : 'side';
     const showingCard = referee.cardFlash > 0;
-    const armSwing = referee.moving ? Math.sin(referee.animPhase + Math.PI) * 4 * s : 0;
-    const armLx = x - 9.5 * s, armLy = y - 9 * s + armSwing * 0.3;
-    voxelBlock(ctx, armLx, armLy, armW, armH, shirt, 30, 18);
-    voxelBlock(ctx, armLx, armLy + armH - 1 * s, armW, 3 * s, skin, 18, 20);
+    const pose = showingCard ? 'card' : referee.moving ? 'run' : 'stand';
+    drawPlayer96Cached(ctx, x, y + 17 * s, 56 * s, {
+        view, pose, flip: svx < 0, phase: referee.animPhase,
+        number: 0, skin, hair,
+        kit: { shirt: '#15151c', shirt2: '#15151c', pattern: 'referee', shorts: '#0b0b10', sock: '#15151c', trim: '#FFEA00' },
+    });
     if (showingCard) {
-        // braço direito erguido mostrando o cartão
-        const armRx = x + 6.5 * s, armRy = y - 21 * s;
-        voxelBlock(ctx, armRx, armRy, armW, 12 * s, shirt, 30, 18);
-        voxelBlock(ctx, armRx, armRy - 3 * s, armW, 3 * s, skin, 18, 20);
+        // cartão na mão erguida (lado direito do sprite, espelha com flip)
+        const dir = svx < 0 ? -1 : 1;
+        const u = 56 * s / 48;
+        const cx = x + dir * 11.3 * u, cy = y + 17 * s - 51 * u;
         ctx.fillStyle = referee.cardColor;
         ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1;
-        ctx.fillRect(armRx - 0.6 * s, armRy - 10.5 * s, 4.4 * s, 6.4 * s);
-        ctx.strokeRect(armRx - 0.6 * s, armRy - 10.5 * s, 4.4 * s, 6.4 * s);
-    } else {
-        const armRx = x + 6.5 * s, armRy = y - 9 * s - armSwing * 0.3;
-        voxelBlock(ctx, armRx, armRy, armW, armH, shirt, 30, 18);
-        voxelBlock(ctx, armRx, armRy + armH - 1 * s, armW, 3 * s, skin, 18, 20);
-    }
-
-    const headW = 10.5 * s, headH = 9.5 * s;
-    const headX = x - headW / 2, headY = y - 21 * s;
-    voxelBlock(ctx, headX, headY, headW, headH, skin, 18, 18);
-    voxelBlock(ctx, headX - 0.4 * s, headY - 4.2 * s + 0.8 * s, headW + 0.8 * s, 4.2 * s, hair, 22, 24);
-    if (s > 0.85) {
-        ctx.fillStyle = 'rgba(0,0,0,0.6)';
-        const eyeY = headY + headH * 0.52, eyeDx = headW * 0.22;
-        ctx.fillRect(x - eyeDx - 0.6 * s, eyeY, 1.2 * s, 1.2 * s);
-        ctx.fillRect(x + eyeDx - 0.6 * s, eyeY, 1.2 * s, 1.2 * s);
+        ctx.fillRect(cx - 2.2 * u, cy - 3.2 * u, 4.4 * u, 6.4 * u);
+        ctx.strokeRect(cx - 2.2 * u, cy - 3.2 * u, 4.4 * u, 6.4 * u);
     }
     if (referee.whistle > 0) {
         referee.whistle--;
         ctx.fillStyle = 'rgba(255,255,255,0.92)';
         ctx.font = `${8 * s}px "Press Start 2P"`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText('♪', x + 10 * s, y - 27 * s);
+        ctx.fillText('♪', x + 12 * s, y - 34 * s);
     }
 }
 
@@ -1243,7 +1207,7 @@ function finishMatchSetup() {
     lineup1.starters.forEach((entry, i) => {
         const f = entry.slot;
         const kit = f.role === 'GK' ? gkKit1 : myTeamData;
-        const pl = new Player(kit.shirt, kit.shorts, kit.sock, kit.trim, 1, f.role, f.p[0], f.p[1], entry.player);
+        const pl = new Player(kit.shirt, kit.shorts, kit.sock, kit.trim, 1, f.role, f.p[0], f.p[1], entry.player, kit);
         pl.x = FIELD_MID_X - 60; pl.y = WORLD_H + 40 + i * 40;
         pl.slotIndex = i;
         pl.lineupX = FIELD_MID_X - 60; pl.lineupY = fy(0.15) + i * 32;
@@ -1252,17 +1216,12 @@ function finishMatchSetup() {
     lineup2.starters.forEach((entry, i) => {
         const f = entry.slot;
         const kit = f.role === 'GK' ? gkKit2 : oppTeamData;
-        const pl = new Player(kit.shirt, kit.shorts, kit.sock, kit.trim, 2, f.role, f.p[0], f.p[1], entry.player);
+        const pl = new Player(kit.shirt, kit.shorts, kit.sock, kit.trim, 2, f.role, f.p[0], f.p[1], entry.player, kit);
         pl.x = FIELD_MID_X + 60; pl.y = WORLD_H + 40 + i * 40;
         pl.slotIndex = i;
         pl.lineupX = FIELD_MID_X + 60; pl.lineupY = fy(0.15) + i * 32;
         allPlayers.push(pl);
     });
-
-    // PROTÓTIPO jogador estilo Futebol 96: só o primeiro atacante do
-    // time 1 usa o modelo novo, para aprovação visual do Rômulo.
-    const proto96 = allPlayers.find(p => p.teamId === 1 && p.role === 'FWD');
-    if (proto96) proto96.prototype96 = true;
 
     matchState = 'INTRO_WALK';
     matchTimer = HALF_DURATION;

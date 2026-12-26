@@ -83,7 +83,7 @@ function trailerKits() {
 function trailerPlayer(teamData, kit, teamId, entry) {
     const f = entry.slot;
     const useKit = f.role === 'GK' ? kit : teamData;
-    return new Player(useKit.shirt, useKit.shorts, useKit.sock, useKit.trim, teamId, f.role, f.p[0], f.p[1], entry.player);
+    return new Player(useKit.shirt, useKit.shorts, useKit.sock, useKit.trim, teamId, f.role, f.p[0], f.p[1], entry.player, useKit);
 }
 
 function trailerSetupFixture(fixture, resetBall = true) {
@@ -349,7 +349,7 @@ function trailerSetupChampion() {
     const champGkKit = (typeof goalkeeperKitFor === 'function') ? goalkeeperKitFor(myTeamData, null, null) : myTeamData;
     championPlayers = lineup.starters.map(entry => {
         const kit = entry.slot.role === 'GK' ? champGkKit : myTeamData;
-        return new Player(kit.shirt, kit.shorts, kit.sock, kit.trim, 1, entry.slot.role, 0.5, 0.5, entry.player);
+        return new Player(kit.shirt, kit.shorts, kit.sock, kit.trim, 1, entry.slot.role, 0.5, 0.5, entry.player, kit);
     });
     championPlayers.sort((a, b) => b.overall - a.overall); // o de maior overall vira o "capitão" que ergue a taça
     championPlayers.forEach(p => { p.screenSpace = true; }); // cena em coordenadas de tela, sem projeção do campo

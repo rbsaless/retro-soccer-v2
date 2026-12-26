@@ -1259,6 +1259,11 @@ function finishMatchSetup() {
         allPlayers.push(pl);
     });
 
+    // PROTÓTIPO jogador estilo Futebol 96: só o primeiro atacante do
+    // time 1 usa o modelo novo, para aprovação visual do Rômulo.
+    const proto96 = allPlayers.find(p => p.teamId === 1 && p.role === 'FWD');
+    if (proto96) proto96.prototype96 = true;
+
     matchState = 'INTRO_WALK';
     matchTimer = HALF_DURATION;
     showPauseButton();

@@ -906,6 +906,28 @@ class Player {
             ctx.beginPath(); ctx.ellipse(x, y + 17 * s, 17 * s, 7.5 * s, 0, 0, Math.PI * 2); ctx.stroke();
         }
 
+        // PROTÓTIPO: um único jogador (marcado em match.js) usa o modelo
+        // estilo Futebol 96 para o Rômulo aprovar o visual. Os demais
+        // continuam no modelo voxel até ele aprovar a troca de todos.
+        if (this.prototype96) {
+            const svx = this.facingX * CAM_AX + this.facingY * CAM_BX;
+            const svy = this.facingX * CAM_AY + this.facingY * CAM_BY;
+            const view = svy < -0.32 ? (Math.abs(svx) > 0.75 ? 'diagBack' : 'back')
+                : svy > 0.32 ? (Math.abs(svx) > 0.75 ? 'diagFront' : 'front') : 'side';
+            const pose = celebrating ? 'celebrate'
+                : this.kickCooldown > 13 ? 'kick'
+                : this.moving ? 'run' : 'stand';
+            drawPlayer96(ctx, x, y + 17 * s - jump, 56 * s, {
+                view, pose, flip: svx < 0, phase: this.animPhase,
+                number: this.number, skin: this.skinTone, hair: this.hairColor,
+                kit: {
+                    shirt: this.shirt, shirt2: this.trim, pattern: 'solid',
+                    shorts: this.shorts, sock: this.sock, trim: this.trim,
+                },
+            });
+            return;
+        }
+
         const drawY = y - jump;
         const swing = this.moving ? Math.sin(this.animPhase) * 6 * s : Math.sin(Date.now() / 500) * 0.6;
         const legOffsetX = this.facingX * 2;
@@ -976,6 +998,222 @@ class Player {
             ctx.fillText('!', x, drawY - 32 * s);
         }
     }
+}
+
+// ======================================================
+// PROTÓTIPO JOGADOR ESTILO FUTEBOL 96 (desenho próprio, do zero)
+// Pixel art programática nas proporções observadas do clássico 16-bit:
+// cabeça pequena (~1/6 da altura), tronco largo com camisa (~1/3),
+// calção curto, pernas longas (~metade), meião, chuteira, número nas
+// costas e sombra oval. Nenhum sprite/arte do jogo original é usado;
+// é uma recriação de estilo desenhada por código.
+// Coordenadas internas: grade de 48 unidades de altura, origem no chão
+// (entre os pés), y negativo para cima, +x = direção do olhar/corrida.
+// view: 'front' | 'back' | 'side' | 'diagFront' | 'diagBack'
+// pose: 'stand' | 'run' | 'kick' | 'celebrate'
+// kit: { shirt, shirt2, pattern:'hoops'|'solid', shorts, sock, trim }
+// ======================================================
+function drawPlayer96(ctx, x, groundY, height, o) {
+    o = o || {};
+    const kit = o.kit || { shirt: '#c40000', shirt2: '#141414', pattern: 'hoops', shorts: '#ffffff', sock: '#c40000', trim: '#ffffff' };
+    const skin = o.skin || '#c88958';
+    const hair = o.hair || '#1c1410';
+    const view = o.view || 'front';
+    const pose = o.pose || 'stand';
+    const phase = o.phase || 0;
+    const number = o.number == null ? 9 : o.number;
+    const u = height / 48;
+    const wf = view === 'side' ? 0.58 : (view === 'front' || view === 'back') ? 1 : 0.82;
+    const hw = 7.9 * wf;               // meia-largura do tronco (ombros largos)
+    const lean = pose === 'run' ? 1.6 : pose === 'kick' ? -1.2 : 0;
+    const OUT = 'rgba(24,16,10,0.7)';
+
+    ctx.save();
+    ctx.translate(x, groundY);
+    ctx.scale((o.flip ? -1 : 1) * u, u);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    const poly = (pts, color, outline) => {
+        ctx.beginPath();
+        pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+        ctx.closePath();
+        ctx.fillStyle = color; ctx.fill();
+        if (outline !== false) { ctx.strokeStyle = OUT; ctx.lineWidth = 0.55; ctx.stroke(); }
+    };
+    const rect = (rx, ry, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(rx, ry, w, h); };
+    const limb = (pts, w, color) => {
+        ctx.beginPath();
+        pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+        ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke();
+        // contorno fino dos dois lados do membro (leitura de sprite)
+        ctx.strokeStyle = OUT; ctx.lineWidth = 0.4;
+    };
+    const dark = (c, p) => shadeColor(c, -(p == null ? 18 : p));
+    const light = (c, p) => shadeColor(c, p == null ? 16 : p);
+
+    // ---- poses: pontos de pernas e braços ----
+    const sw = Math.sin(phase), sw2 = Math.cos(phase);
+    let legs, arms;
+    if (pose === 'run') {
+        // tesoura: uma perna à frente plantada, outra atrás com ponta do pé
+        legs = [
+            { hip: [-2.6, -21], knee: [-1 + sw * 4.5, -12.5 - Math.max(0, sw) * 2], foot: [sw * 9.5, -1.2 - Math.max(0, -sw) * 3.5], far: true },
+            { hip: [2.6, -21], knee: [1 - sw * 4.5, -12.5 - Math.max(0, -sw) * 2], foot: [-sw * 9.5, -1.2 - Math.max(0, sw) * 3.5], far: false },
+        ];
+        arms = [
+            { sh: [-hw + lean, -36], el: [-hw - 1.2 - sw * 2.5, -29.5], hand: [-hw + 0.5 - sw * 4.5, -24], far: true },
+            { sh: [hw + lean, -36], el: [hw + 1.2 + sw * 2.5, -29.5], hand: [hw - 0.5 + sw * 4.5, -24], far: false },
+        ];
+    } else if (pose === 'kick') {
+        legs = [
+            { hip: [-2.6, -21], knee: [-3.6, -11.5], foot: [-4.4, -1.2], far: true },
+            { hip: [2.6, -21], knee: [7.5, -17], foot: [12, -11], far: false },
+        ];
+        arms = [
+            { sh: [-hw + lean, -36], el: [-hw - 3.5, -31], hand: [-hw - 5.5, -26], far: true },
+            { sh: [hw + lean, -36], el: [hw + 3, -33], hand: [hw + 5, -29], far: false },
+        ];
+    } else if (pose === 'celebrate') {
+        legs = [
+            { hip: [-2.6, -21], knee: [-3.8, -12], foot: [-5, -1.2], far: true },
+            { hip: [2.6, -21], knee: [4.2, -13], foot: [5.4, -3.5], far: false },
+        ];
+        arms = [
+            { sh: [-hw, -36], el: [-hw - 3.2, -42], hand: [-hw - 4.6, -49], far: true },
+            { sh: [hw, -36], el: [hw + 3.2, -42], hand: [hw + 4.6, -49], far: false },
+        ];
+    } else {
+        const idle = Math.sin(phase) * 0.25;
+        legs = [
+            { hip: [-2.6, -21], knee: [-3.2, -11.5], foot: [-3.9, -1.2], far: true },
+            { hip: [2.6, -21], knee: [3.2, -11.5], foot: [3.9, -1.2], far: false },
+        ];
+        arms = [
+            { sh: [-hw, -36], el: [-hw - 1.7, -29], hand: [-hw - 0.7, -22 + idle], far: true },
+            { sh: [hw, -36], el: [hw + 1.7, -29], hand: [hw + 0.7, -22 - idle], far: false },
+        ];
+    }
+    if (view === 'side') { legs[0].hip[0] *= 0.4; legs[1].hip[0] *= 0.4; }
+
+    const drawLeg = (leg) => {
+        const sk = leg.far ? dark(skin, 22) : skin;
+        const so = leg.far ? dark(kit.sock, 26) : kit.sock;
+        limb([leg.hip, leg.knee], 4.4, sk);                                   // coxa (pele)
+        limb([leg.knee, [leg.foot[0], leg.foot[1] - 1.6]], 3.7, so);          // meião
+        rect(leg.knee[0] - 1.9, leg.knee[1] - 0.8, 3.8, 1.5, kit.trim);      // faixa do meião
+        // chuteira: bloco escuro com ponta na direção do pé
+        const fx = leg.foot[0], fy = leg.foot[1];
+        const toe = pose === 'kick' && !leg.far ? 3.4 : 2.6;
+        poly([[fx - 1.9, fy - 2.2], [fx + toe, fy - 1.7], [fx + toe + 0.5, fy - 0.2], [fx - 1.9, fy - 0.2]], '#16120e');
+        rect(fx - 1.9, fy - 2.2, 3.8, 0.8, '#3a332a');
+    };
+    const drawArm = (arm) => {
+        const sk = arm.far ? dark(skin, 22) : skin;
+        const sl = arm.far ? dark(kit.shirt, 26) : kit.shirt;
+        const mid = [(arm.sh[0] + arm.el[0]) / 2, (arm.sh[1] + arm.el[1]) / 2];
+        limb([arm.sh, mid], 4.1, sl);                                         // manga
+        limb([mid, arm.el, arm.hand], 3.0, sk);                               // antebraço + mão
+    };
+
+    // sombra oval nos pés
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath(); ctx.ellipse(0, -0.4, 8.5, 2.4, 0, 0, Math.PI * 2); ctx.fill();
+
+    drawArm(arms[0]);
+    drawLeg(legs[0]);
+    drawLeg(legs[1]);
+
+    // ---- calção curto ----
+    const swHalf = hw - 0.7;
+    poly([
+        [-swHalf, -25.5], [swHalf, -25.5], [swHalf + 0.5, -19.2], [2.4, -19.2],
+        [0, -21.8], [-2.4, -19.2], [-swHalf - 0.5, -19.2],
+    ], kit.shorts);
+    poly([[swHalf - 1.4, -25.5], [swHalf, -25.5], [swHalf + 0.5, -19.2], [swHalf - 1, -19.2]], dark(kit.shorts, 20), false);
+    rect(-swHalf, -25.5, swHalf * 2, 1.1, kit.trim);
+
+    // ---- tronco / camisa ----
+    const torso = [
+        [-hw + lean, -37.5], [hw + lean, -37.5],
+        [hw - 1.3, -24.5], [-hw + 1.3, -24.5],
+    ];
+    ctx.save();
+    ctx.beginPath();
+    torso.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.closePath(); ctx.clip();
+    if (kit.pattern === 'hoops') {
+        // listras horizontais largas, leitura clássica do uniforme listrado
+        for (let i = 0, yy = -38; yy < -24; i++, yy += 3.25) {
+            rect(-hw - 2, yy, hw * 2 + 4, 3.25, i % 2 ? kit.shirt2 : kit.shirt);
+        }
+    } else {
+        rect(-hw - 2, -38, hw * 2 + 4, 14, kit.shirt);
+        rect(-hw - 2, -38, 2.6, 14, light(kit.shirt, 14));
+    }
+    rect(hw - 3.4 + lean * 0.4, -38, 3.6, 14, 'rgba(0,0,0,0.20)');           // sombra lateral
+    rect(-hw - 2, -26.2, hw * 2 + 4, 1.7, 'rgba(0,0,0,0.16)');
+    ctx.restore();
+    poly(torso, 'rgba(0,0,0,0)');
+    // gola
+    if (view === 'front' || view === 'diagFront') {
+        poly([[lean - 2.4, -37.5], [lean + 2.4, -37.5], [lean, -34.6]], kit.trim);
+    } else {
+        rect(lean - 2.6, -37.5, 5.2, 1.3, kit.trim);
+    }
+    // número nas costas / escudo e número pequeno na frente
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (view === 'back' || view === 'diagBack') {
+        const nx = lean + (view === 'diagBack' ? -0.8 : 0);
+        ctx.font = '900 12.5px Arial, sans-serif';
+        ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(String(number), nx, -30.5);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(String(number), nx, -30.5);
+    } else if (view === 'front' || view === 'diagFront') {
+        rect(lean - hw + 1.6, -35.2, 2.6, 3.2, kit.trim);                    // escudo
+        rect(lean - hw + 2.2, -34.6, 1.4, 2, kit.shirt2 || kit.shirt);
+    }
+
+    drawArm(arms[1]);
+
+    // ---- cabeça pequena (~1/6 da altura) ----
+    const headW = view === 'side' ? 5.8 : (view === 'front' || view === 'back') ? 7.2 : 6.6;
+    const hx = lean + (view === 'side' ? 1 : view === 'diagFront' || view === 'diagBack' ? 0.5 : 0);
+    rect(hx - 1.5, -40, 3, 3.2, dark(skin, 12));                              // pescoço
+    const face = [
+        [hx - headW / 2, -46.5], [hx + headW / 2, -46.5],
+        [hx + headW / 2 - 0.5, -40.6], [hx + 1.8, -39.2],
+        [hx - 1.8, -39.2], [hx - headW / 2 + 0.5, -40.6],
+    ];
+    poly(face, skin);
+    if (view === 'back' || view === 'diagBack') {
+        // costas: cabelo cobre quase toda a cabeça, nuca de pele embaixo
+        poly([
+            [hx - headW / 2 - 0.3, -47.6], [hx + headW / 2 + 0.3, -47.6],
+            [hx + headW / 2, -41.6], [hx - headW / 2, -41.6],
+        ], hair);
+        rect(hx - headW / 2 - 0.3, -47.6, headW + 0.6, 1.4, light(hair, 22));
+    } else {
+        // frente/lado: cabelo curto por cima e atrás, rosto visível
+        poly([
+            [hx - headW / 2 - 0.3, -47.6], [hx + headW / 2 + 0.3, -47.6],
+            [hx + headW / 2, -44.9], [hx + 1.2, -45.7],
+            [hx - 1.6, -45.2], [hx - headW / 2, -44.6],
+        ], hair);
+        rect(hx - headW / 2 - 0.3, -47.6, headW + 0.6, 1.3, light(hair, 22));
+        if (view === 'side') {
+            poly([[hx + headW / 2 - 0.4, -43.6], [hx + headW / 2 + 1.3, -42.4], [hx + headW / 2 - 0.4, -41.6]], skin); // nariz
+            rect(hx + 1.1, -43.9, 1.1, 1.3, '#181008');                       // olho
+            rect(hx - 2.2, -43.4, 1.2, 1.8, dark(skin, 14));                  // orelha
+        } else {
+            const ex = view === 'diagFront' ? 0.9 : 0;
+            rect(hx - 2.1 + ex, -43.9, 1.1, 1.3, '#181008');
+            rect(hx + 1 + ex, -43.9, 1.1, 1.3, '#181008');
+            rect(hx - 0.9 + ex, -41.3, 1.8, 0.7, dark(skin, 30));             // boca
+        }
+    }
+    ctx.restore();
 }
 
 // ------------------------------------------------------

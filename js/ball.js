@@ -57,21 +57,26 @@ const ball = {
     },
 
     draw(ctx) {
-        const s = persp(this.y);
-        const drawX = this.x, drawY = this.y - this.z;
+        // Posição projetada pela câmera diagonal; altura (z) sobe na vertical
+        // da tela e a sombra fica no ponto projetado do gramado, como no
+        // Futebol 96 (a distância bola-sombra mostra a altura).
+        const s = persp(this.y) * viewZoom;
+        const sp = worldToScreen(this.x, this.y);
+        const drawX = sp.x, drawY = sp.y - this.z * viewZoom;
         const r = this.radius * s;
 
         const shadowScale = clamp(1 - this.z / 140, 0.25, 1);
         ctx.fillStyle = `rgba(0,0,0,${0.35 * shadowScale})`;
         ctx.beginPath();
-        ctx.ellipse(this.x, this.y + 4 * s, r * 1.2 * shadowScale, r * 0.55 * shadowScale, 0, 0, Math.PI * 2);
+        ctx.ellipse(sp.x, sp.y + 4 * s, r * 1.2 * shadowScale, r * 0.55 * shadowScale, 0, 0, Math.PI * 2);
         ctx.fill();
 
         if (this.isSupercharged) {
             this.trail.forEach((pos, i) => {
+                const tp = worldToScreen(pos.x, pos.y);
                 ctx.globalAlpha = (i / this.trail.length) * 0.7;
                 ctx.fillStyle = '#FFFFFF';
-                ctx.beginPath(); ctx.arc(pos.x, pos.y - pos.z, r * 0.5, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(tp.x, tp.y - pos.z * viewZoom, r * 0.5, 0, Math.PI * 2); ctx.fill();
             });
             ctx.globalAlpha = 1;
         }
@@ -150,11 +155,27 @@ function assignBallOwner(player) {
     // time a chance de subir junto e oferecer opção de passe. (Antes eram
     // ~0,5s e o portador era forçado a se livrar da bola quase ao recebê-la.)
     const dri = (player.attrs && player.attrs.DRI) || 55;
+    const pas = (player.attrs && player.attrs.PAS) || 60;
     player.dribbleTimer = Math.round(45 + (dri / 99) * 75 + Math.random() * 25);
     // Tempo de reação da CPU ao receber a bola, conforme a inteligência do
     // nível (humano e CPU vs CPU mantêm o padrão).
     const react = (typeof cpuDifficultyFor === 'function') ? cpuDifficultyFor(player).reactionFrames : 16;
     player.decisionCooldown = ball.gkHands ? Math.max(28, react + 22) : Math.max(5, react);
+    // Contra sufoco alto, quem recebe no próprio campo decide de primeira:
+    // PAS alto vira qualidade real para sair da pressão, não só enfeite.
+    if (typeof effectiveTactics === 'function') {
+        const oppTac = effectiveTactics(player.teamId === 1 ? 2 : 1);
+        const ownHalf = (player.x - FIELD_MID_X) * player.attackDir < 0;
+        if (oppTac.press >= 72 && ownHalf) {
+            if (ball.gkHands) {
+                player.decisionCooldown = Math.min(player.decisionCooldown, 16);
+            } else {
+                player.dribbleTimer = Math.round(player.dribbleTimer * (pas >= 76 ? 0.38 : 0.55));
+                player.decisionCooldown = clamp(
+                    Math.round(react * (pas >= 76 ? 0.30 : 0.48)), 3, 12);
+            }
+        }
+    }
     // Watchdog do goleiro: com a bola nas mãos repõe em até ~4s; com a bola
     // no pé (recebeu passe), até ~6s. Vale p/ CPU e p/ goleiro humano, que
     // antes ficava segurando a bola para sempre se ninguém apertasse tecla.

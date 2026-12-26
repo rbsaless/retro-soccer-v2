@@ -208,6 +208,48 @@ const ARG_TEAMS = {
 Object.assign(teamsData, ARG_TEAMS);
 const ARG_TEAM_IDS = Object.keys(ARG_TEAMS);
 
+// Padrão visual da camisa no modelo estilo Futebol 96 (desenho próprio).
+// shirt2 é a segunda cor do padrão; sem entrada aqui, camisa lisa.
+const KIT_PATTERN_OVERRIDES = {
+    // listras horizontais
+    flamengo:   { pattern: 'hoops', shirt2: '#101010' },
+    vitoria:    { pattern: 'hoops', shirt2: '#101010' },
+    athleticopr:{ pattern: 'hoops', shirt2: '#101010' },
+    sport:      { pattern: 'hoops', shirt2: '#101010' },
+    saopaulo:   { pattern: 'hoops', shirt2: '#C70A0C' },
+    estudianteslp:{ pattern: 'hoops', shirt2: '#FFFFFF' },
+    // listras verticais
+    botafogo:   { pattern: 'stripes', shirt2: '#FFFFFF' },
+    atleticomg: { pattern: 'stripes', shirt2: '#FFFFFF' },
+    gremio:     { pattern: 'stripes', shirt2: '#101010' },
+    fluminense: { pattern: 'stripes', shirt2: '#006437' },
+    argentina:  { pattern: 'stripes', shirt2: '#FFFFFF' },
+    racingclub: { pattern: 'stripes', shirt2: '#FFFFFF' },
+    talleresc:  { pattern: 'stripes', shirt2: '#FFFFFF' },
+    atleticotucuman:{ pattern: 'stripes', shirt2: '#FFFFFF' },
+    ceara:      { pattern: 'stripes', shirt2: '#FFFFFF' },
+    pontepreta: { pattern: 'stripes', shirt2: '#FFFFFF' },
+    figueirense:{ pattern: 'stripes', shirt2: '#FFFFFF' },
+    ituano:     { pattern: 'stripes', shirt2: '#FFFFFF' },
+    brasiliense:{ pattern: 'stripes', shirt2: '#FFFFFF' },
+    abcrn:      { pattern: 'stripes', shirt2: '#FFFFFF' },
+    sampaioma:   { pattern: 'stripes', shirt2: '#FFFFFF' },
+    centralcordobasde:{ pattern: 'stripes', shirt2: '#FFFFFF' },
+    riestra:    { pattern: 'stripes', shirt2: '#FFFFFF' },
+    platense:   { pattern: 'stripes', shirt2: '#800020' },
+    newells:    { pattern: 'stripes', shirt2: '#101010' },
+    sanlorenzo: { pattern: 'stripes', shirt2: '#C8102E' },
+    // faixa diagonal
+    vasco:      { pattern: 'sash', shirt2: '#FFFFFF' },
+    riverplate: { pattern: 'sash', shirt2: '#C8102E' },
+    velez:      { pattern: 'sash', shirt2: '#003DA5' },
+};
+Object.keys(teamsData).forEach(id => {
+    const o = KIT_PATTERN_OVERRIDES[id];
+    teamsData[id].pattern = o ? o.pattern : 'solid';
+    teamsData[id].shirt2 = o ? o.shirt2 : teamsData[id].trim;
+});
+
 // ======================================================
 // OVERALL (FORÇA) DOS TIMES
 // Nota de qualidade de 0 a 100 — quanto mais alta, melhor a equipe.

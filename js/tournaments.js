@@ -281,17 +281,49 @@ function groupTable(letter) {
     );
 }
 
-function simulateScore() {
-    const pool = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 4, 5];
-    return pool[Math.floor(Math.random() * pool.length)];
+// Simulação rápida ponderada pelo overall: o time mais forte cria mais
+// chances (média de gols maior) e concede menos, mas o sorteio continua
+// existindo — zebra acontece, só deixa de ter a mesma chance do favorito.
+// Com 15 pontos de diferença (ex.: Brasil 91 x Haiti 76), o favorito vence
+// cerca de 79% das vezes, empata 14% e perde 7% no tempo normal.
+function poissonGoals(expected) {
+    const limit = Math.exp(-expected);
+    let goals = 0;
+    let probability = 1;
+    do {
+        goals++;
+        probability *= Math.random();
+    } while (probability > limit && goals < 8);
+    return goals - 1;
 }
-function simulateFixture(f) { f.hg = simulateScore(); f.ag = simulateScore(); f.played = true; }
 
-function resolvePenalties() {
+function simulateFixtureScore(f) {
+    const homeOverall = (teamsData[f.home] && teamsData[f.home].overall) || 75;
+    const awayOverall = (teamsData[f.away] && teamsData[f.away].overall) || 75;
+    const overallDiff = homeOverall - awayOverall;
+    const homeExpected = clamp(1.35 * Math.exp(overallDiff * 0.045), 0.25, 3.6);
+    const awayExpected = clamp(1.35 * Math.exp(-overallDiff * 0.045), 0.25, 3.6);
+    f.hg = poissonGoals(homeExpected);
+    f.ag = poissonGoals(awayExpected);
+}
+
+function simulateFixture(f) { simulateFixtureScore(f); f.played = true; }
+
+function resolvePenalties(f) {
+    const homeOverall = (f && teamsData[f.home] && teamsData[f.home].overall) || 75;
+    const awayOverall = (f && teamsData[f.away] && teamsData[f.away].overall) || 75;
+    const overallDiff = homeOverall - awayOverall;
+    // Nos pênaltis o overall pesa bem menos que no jogo: só uma leve vantagem.
+    const homeChance = clamp(0.76 + overallDiff * 0.003, 0.64, 0.86);
+    const awayChance = clamp(0.76 - overallDiff * 0.003, 0.64, 0.86);
     let h = 0, a = 0;
-    for (let i = 0; i < 5; i++) { if (Math.random() < 0.76) h++; if (Math.random() < 0.76) a++; }
+    for (let i = 0; i < 5; i++) { if (Math.random() < homeChance) h++; if (Math.random() < awayChance) a++; }
     let guard = 0;
-    while (h === a && guard < 20) { if (Math.random() < 0.7) h++; if (Math.random() < 0.7) a++; guard++; }
+    while (h === a && guard < 20) {
+        if (Math.random() < homeChance - 0.06) h++;
+        if (Math.random() < awayChance - 0.06) a++;
+        guard++;
+    }
     if (h === a) h++;
     return { h, a };
 }
@@ -299,7 +331,7 @@ function resolvePenalties() {
 function finalizeKnockout(f) {
     f.played = true;
     if (f.hg === f.ag) {
-        const pen = resolvePenalties();
+        const pen = resolvePenalties(f);
         f.pen = pen;
         f.winner = pen.h > pen.a ? f.home : f.away;
     } else {
@@ -307,7 +339,7 @@ function finalizeKnockout(f) {
         f.winner = f.hg > f.ag ? f.home : f.away;
     }
 }
-function simulateKnockoutFixture(f) { f.hg = simulateScore(); f.ag = simulateScore(); finalizeKnockout(f); }
+function simulateKnockoutFixture(f) { simulateFixtureScore(f); finalizeKnockout(f); }
 
 function startVisualMatch(homeId, awayId, cvcMode, onComplete, context) {
     myTeamData = teamsData[homeId];
@@ -638,7 +670,7 @@ function brStandings() {
 function brRoundFixtures() { return brTournament.rounds[brTournament.currentRound - 1]; }
 function brRoundDone() { return brRoundFixtures().every(f => f.played); }
 
-function brSimulateFixture(f) { f.hg = simulateScore(); f.ag = simulateScore(); f.played = true; }
+function brSimulateFixture(f) { simulateFixtureScore(f); f.played = true; }
 
 function brSimulateAllRemainingInRound() {
     brRoundFixtures().filter(f => !f.played).forEach(f => brSimulateFixture(f));
